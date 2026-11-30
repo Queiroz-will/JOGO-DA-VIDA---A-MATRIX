@@ -1,5 +1,5 @@
 # main.py
-# Versão Multiplayer Online (Pygbag / Firebase) + Timer + Pausa + Correções Aplicadas
+# Versão Multiplayer Online (Pygbag / Firebase) + Otimizações Web + Traceback
 
 import pygame
 import asyncio
@@ -7,6 +7,7 @@ import sys
 import os
 import random
 import json
+import traceback
 import urllib.request
 import urllib.error
 from utils import (
@@ -112,7 +113,12 @@ def carregar_assets():
     global personagem_sprites, selecao_sprites, peao_sprites, splash_frames, cutscene_frames, regras_bg_sprite
     global dice_roll_sprites, dice_result_sprites
 
-    total_assets = 7 + 7 + len(personagens_nomes_cartas) + (4*2) + 1 + (6*2) + 188 + 171 
+    # Otimização de frames para navegador (evita estouro de memória no Pygbag)
+    is_web = (sys.platform == "emscripten")
+    step_splash = 6 if is_web else 1
+    step_cut = 6 if is_web else 1
+
+    total_assets = 7 + 7 + len(personagens_nomes_cartas) + (4*2) + 1 + (6*2) + (188 // step_splash) + (171 // step_cut) 
     progresso = 0
 
     fonte = pygame.font.SysFont("arial", 24); progresso += 1; yield progresso, total_assets
@@ -168,13 +174,12 @@ def carregar_assets():
             progresso += 1; yield progresso, total_assets
         except: pass
 
-    for i in range(1, 189): 
+    for i in range(1, 189, step_splash): 
         try:
             img = pygame.image.load(os.path.join("assets", "frames_splash", f"{i:04d}.png")).convert_alpha()
             splash_frames.append(img)
         except: pass
-        if i % 5 == 0: progresso += 5; yield progresso, total_assets
-    progresso += 188 % 5; yield progresso, total_assets
+        progresso += 1; yield progresso, total_assets
 
     try: regras_bg_sprite = pygame.image.load(os.path.join("assets", "images", "regras_bg.png")).convert_alpha()
     except: pass
@@ -194,13 +199,12 @@ def carregar_assets():
         except: pass
         progresso += 1; yield progresso, total_assets
 
-    for i in range(1, 172): 
+    for i in range(1, 172, step_cut): 
         try:
             img = pygame.image.load(os.path.join("assets", "frames_cutscene", f"{i:04d}.png")).convert_alpha()
             cutscene_frames.append(img)
         except: pass
-        if i % 5 == 0: progresso += 5; yield progresso, total_assets
-    progresso += 171 % 5; yield progresso, total_assets
+        progresso += 1; yield progresso, total_assets
 
 
 # Funções de Comunicação com Firebase (Assíncronas)
@@ -306,7 +310,7 @@ def desenhar_menu(rain_effect):
     TELA.fill(PRETO_MATRIX)
     rain_effect.update_and_draw(TELA)
     desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
-    # Largura aumentada de 320 para 440 para o texto caber folgado
+    # Largura aumentada para 440 para o texto "Salas Online (Multiplayer)" caber perfeitamente
     btn_w, btn_h = 440, 60
     btn_x = LARGURA // 2 - btn_w // 2
     y_start = ALTURA * 0.35
@@ -462,7 +466,6 @@ def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
     rain_effect.update_and_draw(TELA)
     rects_botoes_prologo = {} 
     
-    max_width = LARGURA * 0.8 
     line_height = fonte_prologo.get_linesize()
     for i, line in enumerate(PROLOGO_LINES):
         y_pos = prologo_scroll_y + (i * line_height)
@@ -604,339 +607,359 @@ def desenhar_pausa():
 
 
 # =====================================================================================
-# LOOP PRINCIPAL ASSÍNCRONO (`async def main`)
+# LOOP PRINCIPAL ASSÍNCRONO (`async def main`) COM TRY-EXCEPT E TRACEBACK
 # =====================================================================================
 async def main():
-    global LARGURA, ALTURA, TELA, estado, nomes, foco_jogador, num_jogadores
-    global jogador_selecionando, personagens_escolhidos, estado_anterior_opcoes
-    global prologo_scroll_y, PROLOGO_LINES, animacao_em_andamento, peao_animando
-    global passos_restantes, passos_direcao, o_que_fazer_depois_anim, animacao_replay
-    global timer_animacao, frame_atual, timer_frame, splash_frame_atual, splash_timer_frame
-    global splash_anim_concluida, splash_som_iniciado, cutscene_frame_atual, cutscene_timer_frame
-    global cutscene_som_iniciado, estado_anim_dado, timer_anim_dado, dado_frame_atual
-    global dado_frame_timer, dado_resultado_sorteado, input_codigo_sala, codigo_sala_atual
-    global VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, click_sound, move_sound, dice_roll_sound, falha_sound, splash_sound, cutscene_sound
+    try:
+        global LARGURA, ALTURA, TELA, estado, nomes, foco_jogador, num_jogadores
+        global jogador_selecionando, personagens_escolhidos, estado_anterior_opcoes
+        global prologo_scroll_y, PROLOGO_LINES, animacao_em_andamento, peao_animando
+        global passos_restantes, passos_direcao, o_que_fazer_depois_anim, animacao_replay
+        global timer_animacao, frame_atual, timer_frame, splash_frame_atual, splash_timer_frame
+        global splash_anim_concluida, splash_som_iniciado, cutscene_frame_atual, cutscene_timer_frame
+        global cutscene_som_iniciado, estado_anim_dado, timer_anim_dado, dado_frame_atual
+        global dado_frame_timer, dado_resultado_sorteado, input_codigo_sala, codigo_sala_atual
+        global VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, click_sound, move_sound, dice_roll_sound, falha_sound, splash_sound, cutscene_sound
 
-    # Inicialização do Loading
-    loading_rain_effect = LoadingRain(LARGURA, ALTURA, fonte_loading_rain)
-    asset_loader = carregar_assets() 
-    carregando = True
-    progresso_atual = 0
-    total_assets = 1 
-
-    TELA.fill(PRETO_MATRIX)
-    desenhar_tela_loading(0, 1, loading_rain_effect)
-
-    while carregando:
-        for evento in pygame.event.get():
-            if evento.type == pygame.QUIT: 
-                pygame.quit()
-                return
-
-        try:
-            resultado = next(asset_loader)
-            progresso_atual, total_assets = resultado
-        except StopIteration:
-            carregando = False
-            progresso_atual = total_assets
-        
-        desenhar_tela_loading(progresso_atual, total_assets, loading_rain_effect)
-        await asyncio.sleep(0) # Essencial para o Pygbag
-
-    pygame.display.set_caption("Jogo da Vida - A Matrix") 
-    jogo.criar_tabuleiro(LARGURA, ALTURA) 
-    jogo.criar_jogadores(num_jogadores=2) 
-    rain_effect = MatrixRain(LARGURA, ALTURA, fonte_mono) 
-
-    # Estados
-    SPLASH_SCREEN, MENU, SALAS_MENU, CRIAR_SALA, ENTRAR_SALA, OPCOES = "splash_screen", "menu", "salas_menu", "criar_sala", "entrar_sala", "opcoes"
-    QTD_JOGADORES, NOME, SELECAO_PERSONAGEM, PROLOGO, CUTSCENE, REGRAS = "qtd_jogadores", "nome", "selecao_personagem", "prologo", "cutscene", "regras"
-    JOGO, PILULA_FINAL, PILULA_FALHA, FIM, PAUSA, MOSTRAR_BUFF = "jogo", "pilula_final", "pilula_falha", "fim", "pausa", "mostrar_buff"
-    estado = SPLASH_SCREEN 
-
-    cursor_on = True
-    cursor_timer = 0
-    PROLOGO_LINES = [] 
-    prologo_scroll_y = ALTURA
-
-    TEMPO_PASSO = 100 
-    TEMPO_FRAME = 200
-    TEMPO_FRAME_SPLASH = 1000 // 24 
-    TEMPO_FRAME_CUTSCENE = 1000 // 24 
-    DURACAO_ANIM_DADO = 1000   
-    DURACAO_MOSTRAR_DADO = 1000 
-    TEMPO_FRAME_DADO = 50      
-
-    clock = pygame.time.Clock()
-    ultimo_sync_firebase = 0
-    frame_atual = 0
-    timer_frame = 0
-
-    rodando = True
-    while rodando:
-        delta_time = clock.tick(60)
-        mouse_pos = pygame.mouse.get_pos() 
-        tempo_atual = pygame.time.get_ticks()
-
-        # Sincronização do Firebase via timer (a cada 1500 ms)
-        if codigo_sala_atual and estado == JOGO and (tempo_atual - ultimo_sync_firebase > 1500):
-            ultimo_sync_firebase = tempo_atual
-            await firebase_atualizar_estado()
-
-        eventos = pygame.event.get()
-        for evento in eventos:
-            if evento.type == pygame.QUIT: 
-                rodando = False
-
-            if evento.type == pygame.MOUSEBUTTONUP and evento.button == 1: 
-                if estado == MENU:
-                    if "local" in rects_botoes_menu and rects_botoes_menu["local"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        codigo_sala_atual = ""
-                        estado = PROLOGO; PROLOGO_LINES = []; prologo_scroll_y = ALTURA + 50 
-                    elif "online" in rects_botoes_menu and rects_botoes_menu["online"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = SALAS_MENU
-                    elif "opcoes" in rects_botoes_menu and rects_botoes_menu["opcoes"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = OPCOES; estado_anterior_opcoes = "menu" 
-                    elif "sair" in rects_botoes_menu and rects_botoes_menu["sair"].collidepoint(mouse_pos):
-                        pygame.quit()
-                        return
-                
-                elif estado == SALAS_MENU:
-                    if "criar" in rects_botoes_salas and rects_botoes_salas["criar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        codigo_aleatorio = "".join(random.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=4))
-                        await firebase_criar_sala(codigo_aleatorio)
-                        estado = PROLOGO; PROLOGO_LINES = []; prologo_scroll_y = ALTURA + 50
-                    elif "entrar" in rects_botoes_salas and rects_botoes_salas["entrar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        input_codigo_sala = ""
-                        estado = ENTRAR_SALA
-                    elif "voltar" in rects_botoes_salas and rects_botoes_salas["voltar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = MENU
-
-                elif estado == ENTRAR_SALA:
-                    if "conectar" in rects_botoes_entrar and rects_botoes_entrar["conectar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        if input_codigo_sala.strip():
-                            if await firebase_entrar_sala(input_codigo_sala.strip().upper()):
-                                estado = JOGO
-                    elif "voltar" in rects_botoes_entrar and rects_botoes_entrar["voltar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = SALAS_MENU
-
-                elif estado == PROLOGO:
-                    if "pular" in rects_botoes_prologo and rects_botoes_prologo["pular"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        PROLOGO_LINES = []; estado = QTD_JOGADORES
-                elif estado == REGRAS:
-                    if "iniciar" in rects_botoes_regras and rects_botoes_regras["iniciar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        pygame.mixer.music.stop() 
-                        estado = CUTSCENE; cutscene_frame_atual = 0; cutscene_som_iniciado = False 
-                elif estado == OPCOES:
-                    if "geral-" in rects_botoes_opcoes and rects_botoes_opcoes["geral-"].collidepoint(mouse_pos): VOLUME_GERAL = max(0.0, round(VOLUME_GERAL - 0.1, 1))
-                    elif "geral+" in rects_botoes_opcoes and rects_botoes_opcoes["geral+"].collidepoint(mouse_pos): VOLUME_GERAL = min(1.0, round(VOLUME_GERAL + 0.1, 1))
-                    elif "musica-" in rects_botoes_opcoes and rects_botoes_opcoes["musica-"].collidepoint(mouse_pos): VOLUME_MUSICA = max(0.0, round(VOLUME_MUSICA - 0.1, 1))
-                    elif "musica+" in rects_botoes_opcoes and rects_botoes_opcoes["musica+"].collidepoint(mouse_pos): VOLUME_MUSICA = min(1.0, round(VOLUME_MUSICA + 0.1, 1))
-                    elif "efeitos-" in rects_botoes_opcoes and rects_botoes_opcoes["efeitos-"].collidepoint(mouse_pos): VOLUME_EFEITOS = max(0.0, round(VOLUME_EFEITOS - 0.1, 1))
-                    elif "efeitos+" in rects_botoes_opcoes and rects_botoes_opcoes["efeitos+"].collidepoint(mouse_pos): VOLUME_EFEITOS = min(1.0, round(VOLUME_EFEITOS + 0.1, 1))
-                    elif "voltar" in rects_botoes_opcoes and rects_botoes_opcoes["voltar"].collidepoint(mouse_pos):
-                        estado = PAUSA if estado_anterior_opcoes == "pausa" else MENU; estado_anterior_opcoes = None 
-                    pygame.mixer.music.set_volume(VOLUME_GERAL * VOLUME_MUSICA)
-                elif estado == QTD_JOGADORES:
-                    for i in range(2, 5):
-                        if i in rects_botoes_qtd and rects_botoes_qtd[i].collidepoint(mouse_pos):
-                            if click_sound: click_sound.play()
-                            num_jogadores = i; jogo.criar_jogadores(num_jogadores); nomes = ["", "", "", ""]; estado = NOME; break
-                elif estado == NOME:
-                    if "confirmar" in rects_botoes_nome and rects_botoes_nome["confirmar"].collidepoint(mouse_pos):
-                        for i in range(num_jogadores):
-                            if nomes[i].strip(): jogo.peoes[i]["nome"] = nomes[i].strip()
-                        estado = SELECAO_PERSONAGEM
-                elif estado == SELECAO_PERSONAGEM:
-                    for i in range(1, len(selecao_sprites) + 1):
-                        if i in rects_botoes_selecao and rects_botoes_selecao[i].collidepoint(mouse_pos) and i not in personagens_escolhidos:
-                            jogo.peoes[jogador_selecionando]["personagem_id"] = i
-                            personagens_escolhidos.append(i); jogador_selecionando += 1
-                            if jogador_selecionando >= num_jogadores:
-                                jogador_selecionando = 0; personagens_escolhidos = []; estado = REGRAS 
-                            break
-                elif estado == PAUSA:
-                    if "continuar" in rects_botoes_pausa and rects_botoes_pausa["continuar"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = JOGO; pygame.mixer.music.unpause()
-                    elif "opcoes" in rects_botoes_pausa and rects_botoes_pausa["opcoes"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = OPCOES; estado_anterior_opcoes = "pausa"
-                    elif "menu" in rects_botoes_pausa and rects_botoes_pausa["menu"].collidepoint(mouse_pos):
-                        if click_sound: click_sound.play()
-                        estado = MENU; pygame.mixer.music.unpause(); jogo.resetar_partida()
-
-            if evento.type == pygame.KEYDOWN:
-                if estado == SPLASH_SCREEN: 
-                    estado = MENU
-                    if splash_sound: splash_sound.stop()
-                    if not pygame.mixer.music.get_busy(): pygame.mixer.music.play(-1)
-                elif estado == PROLOGO:
-                    PROLOGO_LINES = []; estado = QTD_JOGADORES 
-                elif estado == CUTSCENE:
-                    estado = JOGO
-                    if cutscene_sound: cutscene_sound.stop()
-                    if not pygame.mixer.music.get_busy(): pygame.mixer.music.play(-1)
-                elif estado == REGRAS: 
-                    pygame.mixer.music.stop(); estado = CUTSCENE; cutscene_frame_atual = 0; cutscene_som_iniciado = False 
-                elif estado == ENTRAR_SALA:
-                    if evento.key == pygame.K_BACKSPACE: input_codigo_sala = input_codigo_sala[:-1]
-                    elif evento.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                        if input_codigo_sala.strip():
-                            if await firebase_entrar_sala(input_codigo_sala.strip().upper()): estado = JOGO
-                    else:
-                        ch = evento.unicode
-                        if ch and len(ch) == 1 and ch.isprintable() and len(input_codigo_sala) < 6: input_codigo_sala += ch.upper()
-                elif estado == NOME:
-                    if evento.key == pygame.K_TAB: foco_jogador = (foco_jogador + 1) % num_jogadores
-                    elif evento.key == pygame.K_BACKSPACE: nomes[foco_jogador] = nomes[foco_jogador][:-1]
-                    elif evento.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                         for i in range(num_jogadores):
-                             if nomes[i].strip(): jogo.peoes[i]["nome"] = nomes[i].strip()
-                         estado = SELECAO_PERSONAGEM
-                    else:
-                        ch = evento.unicode
-                        if ch and len(ch) == 1 and ch.isprintable() and len(nomes[foco_jogador]) < 18: nomes[foco_jogador] += ch
-                elif estado == JOGO:
-                    if evento.key == pygame.K_ESCAPE: estado = PAUSA; pygame.mixer.music.pause() 
-                    else:
-                        jogador = jogo.peoes[jogo.jogador_atual]
-                        if evento.key == jogador["tecla"]:
-                            if not animacao_em_andamento and not jogo.aguardando_carta and estado_anim_dado == "nenhum":
-                                estado_anim_dado = "rolando"; timer_anim_dado = 0; dado_frame_timer = 0
-                                if dice_roll_sound: dice_roll_sound.stop(); dice_roll_sound.play()
-                            elif jogo.aguardando_carta:
-                                efeitos = jogo.aplicar_carta(jogador, jogo.carta_atual)
-                                jogo.aguardando_carta = False; jogo.mensagem_carta = None; jogador['dado'] = 0 
-                                movimento = efeitos.get("mov", 0)
-                                if "voltar_turno" in efeitos: movimento = jogador["pos_anterior"] - jogador["pos"] 
-                                elif "voltar_inicio_fileira" in efeitos: movimento = ((jogador["pos"] // 8) * 8) - jogador["pos"] 
-                                if movimento != 0:
-                                    destino_final = max(0, min(jogo.NUM_CASAS - 1, jogador["pos"] + movimento))
-                                    animacao_em_andamento = True; peao_animando = jogador; passos_restantes = abs(destino_final - jogador["pos"])
-                                    passos_direcao = 1 if destino_final > jogador["pos"] else -1; o_que_fazer_depois_anim = "AVANCAR_TURNO" 
-                                else: jogo.avancar_turno(replay=efeitos.get("replay", False))
-                elif estado == PAUSA and evento.key == pygame.K_ESCAPE: 
-                    estado = JOGO; pygame.mixer.music.unpause()
-
-        if estado != PAUSA:
-            # 1. Atualizações de Tela de Splash
-            if estado == SPLASH_SCREEN:
-                if not splash_som_iniciado and splash_sound: splash_sound.play(); splash_som_iniciado = True
-                if not splash_anim_concluida and splash_frames:
-                    splash_timer_frame += delta_time
-                    if splash_timer_frame > TEMPO_FRAME_SPLASH: splash_timer_frame = 0; splash_frame_atual += 1
-                    if splash_frame_atual >= len(splash_frames): splash_frame_atual = len(splash_frames) - 2; splash_anim_concluida = True; pygame.mixer.music.play(-1)
-            
-            # 2. Atualizações do Prólogo
-            if estado == PROLOGO:
-                prologo_scroll_y -= 0.85 * (delta_time / 16.6) 
-                if not PROLOGO_LINES:
-                    max_width = LARGURA * 0.8 
-                    for pagina in jogo.PAGINAS_DA_LORE:
-                        paragrafos = pagina.split('\n\n') 
-                        for paragrafo in paragrafos:
-                            palavras = paragrafo.replace('\n', ' ').split(' ')
-                            linha_atual = ""
-                            for palavra in palavras:
-                                linha_teste = linha_atual + palavra + " "
-                                if fonte_prologo.size(linha_teste)[0] < max_width:
-                                    linha_atual = linha_teste
-                                else:
-                                    PROLOGO_LINES.append(linha_atual)
-                                    linha_atual = palavra + " "
-                            PROLOGO_LINES.append(linha_atual) 
-                            PROLOGO_LINES.append("") 
-                pos_final = prologo_scroll_y + (len(PROLOGO_LINES) * fonte_prologo.get_linesize())
-                if pos_final < 0: 
-                    PROLOGO_LINES = [] 
-                    estado = QTD_JOGADORES 
-
-            # 3. Atualizações de Cutscene
-            if estado == CUTSCENE and cutscene_frames:
-                if not cutscene_som_iniciado and cutscene_sound: cutscene_sound.play(); cutscene_som_iniciado = True
-                cutscene_timer_frame += delta_time
-                if cutscene_timer_frame > TEMPO_FRAME_CUTSCENE: cutscene_timer_frame = 0; cutscene_frame_atual += 1
-                if cutscene_frame_atual >= len(cutscene_frames): estado = JOGO; cutscene_sound.stop(); pygame.mixer.music.play(-1)
-
-            # 4. Atualização do Cursor na Tela de Nome
-            if estado == NOME:
-                cursor_timer += 1
-                if cursor_timer > 25: 
-                    cursor_on = not cursor_on
-                    cursor_timer = 0
-
-            # 5. Atualização dos Frames de Animação dos Peões
-            timer_frame += delta_time
-            if timer_frame > TEMPO_FRAME:
-                timer_frame = 0
-                frame_atual = (frame_atual + 1) % 2
-
-            # 6. Animação do Dado (Bloco independente, não elif)
-            if estado_anim_dado == "rolando":
-                timer_anim_dado += delta_time; dado_frame_timer += delta_time
-                if dado_frame_timer > TEMPO_FRAME_DADO and dice_roll_sprites:
-                    dado_frame_timer = 0; dado_frame_atual = random.randint(0, len(dice_roll_sprites) - 1)
-                if timer_anim_dado > DURACAO_ANIM_DADO:
-                    estado_anim_dado = "resultado"; timer_anim_dado = 0 
-                    jogador = jogo.peoes[jogo.jogador_atual]
-                    dado_resultado_sorteado = jogo.jogar_vez(jogador)
-                    jogador['dado'] = dado_resultado_sorteado 
-
-            if estado_anim_dado == "resultado":
-                timer_anim_dado += delta_time
-                if timer_anim_dado > DURACAO_MOSTRAR_DADO:
-                    estado_anim_dado = "nenhum"; timer_anim_dado = 0
-                    if dice_roll_sound: dice_roll_sound.stop()
-                    animacao_em_andamento = True; peao_animando = jogo.peoes[jogo.jogador_atual]
-                    passos_restantes = dado_resultado_sorteado; passos_direcao = 1; o_que_fazer_depois_anim = "PUXAR_CARTA"; dado_resultado_sorteado = 0 
-
-            # 7. Animação de Movimento dos Peões (Bloco independente, não elif)
-            if animacao_em_andamento:
-                timer_animacao += delta_time 
-                if timer_animacao > TEMPO_PASSO: 
-                    timer_animacao = 0
-                    if passos_restantes > 0:
-                        peao_animando["pos"] += passos_direcao; passos_restantes -= 1
-                        if move_sound: move_sound.play()
-                    if passos_restantes == 0:
-                        animacao_em_andamento = False
-                        peao_animando["pos"] = max(0, min(jogo.NUM_CASAS - 1, peao_animando["pos"]))
-                        if o_que_fazer_depois_anim == "PUXAR_CARTA":
-                            if jogo.is_escolha_pilula_final(peao_animando["pos"]):
-                                pilula_final_peao = peao_animando; estado = PILULA_FINAL; jogo.sortear_pilulas_final()
-                            else: jogo.puxar_carta(peao_animando) 
-                        elif o_que_fazer_depois_anim == "AVANCAR_TURNO":
-                            jogo.avancar_turno()
-                        o_que_fazer_depois_anim = None 
+        # Inicialização do Loading
+        loading_rain_effect = LoadingRain(LARGURA, ALTURA, fonte_loading_rain)
+        asset_loader = carregar_assets() 
+        carregando = True
+        progresso_atual = 0
+        total_assets = 1 
 
         TELA.fill(PRETO_MATRIX)
-        if estado == SPLASH_SCREEN: desenhar_splash_screen(splash_frames, splash_frame_atual, splash_anim_concluida)
-        elif estado == MENU: desenhar_menu(rain_effect)
-        elif estado == SALAS_MENU: desenhar_salas_menu(rain_effect)
-        elif estado == ENTRAR_SALA: desenhar_entrar_sala(rain_effect)
-        elif estado == OPCOES: desenhar_opcoes(rain_effect, VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, estado_anterior_opcoes)
-        elif estado == QTD_JOGADORES: desenhar_qtd_jogadores(rain_effect)
-        elif estado == NOME: desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on)
-        elif estado == SELECAO_PERSONAGEM: desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_escolhidos)
-        elif estado == PROLOGO: prologo_scroll_y = desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES) 
-        elif estado == CUTSCENE: desenhar_cutscene(cutscene_frames, cutscene_frame_atual) 
-        elif estado == REGRAS: desenhar_regras()
-        elif estado == JOGO: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado)
-        elif estado == PAUSA: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado); desenhar_pausa() 
+        desenhar_tela_loading(0, 1, loading_rain_effect)
 
-        pygame.display.flip()
-        await asyncio.sleep(0) # Essencial para o navegador não congelar
+        while carregando:
+            for evento in pygame.event.get():
+                if evento.type == pygame.QUIT: 
+                    pygame.quit()
+                    return
+
+            try:
+                resultado = next(asset_loader)
+                progresso_atual, total_assets = resultado
+            except StopIteration:
+                carregando = False
+                progresso_atual = total_assets
+            
+            desenhar_tela_loading(progresso_atual, total_assets, loading_rain_effect)
+            await asyncio.sleep(0) # Essencial para o Pygbag
+
+        pygame.display.set_caption("Jogo da Vida - A Matrix") 
+        jogo.criar_tabuleiro(LARGURA, ALTURA) 
+        jogo.criar_jogadores(num_jogadores=2) 
+        rain_effect = MatrixRain(LARGURA, ALTURA, fonte_mono) 
+
+        # Estados
+        SPLASH_SCREEN, MENU, SALAS_MENU, CRIAR_SALA, ENTRAR_SALA, OPCOES = "splash_screen", "menu", "salas_menu", "criar_sala", "entrar_sala", "opcoes"
+        QTD_JOGADORES, NOME, SELECAO_PERSONAGEM, PROLOGO, CUTSCENE, REGRAS = "qtd_jogadores", "nome", "selecao_personagem", "prologo", "cutscene", "regras"
+        JOGO, PILULA_FINAL, PILULA_FALHA, FIM, PAUSA, MOSTRAR_BUFF = "jogo", "pilula_final", "pilula_falha", "fim", "pausa", "mostrar_buff"
+        estado = SPLASH_SCREEN 
+
+        cursor_on = True
+        cursor_timer = 0
+        PROLOGO_LINES = [] 
+        prologo_scroll_y = ALTURA
+
+        TEMPO_PASSO = 100 
+        TEMPO_FRAME = 200
+        TEMPO_FRAME_SPLASH = 1000 // 24 
+        TEMPO_FRAME_CUTSCENE = 1000 // 24 
+        DURACAO_ANIM_DADO = 1000   
+        DURACAO_MOSTRAR_DADO = 1000 
+        TEMPO_FRAME_DADO = 50      
+
+        clock = pygame.time.Clock()
+        ultimo_sync_firebase = 0
+        frame_atual = 0
+        timer_frame = 0
+
+        rodando = True
+        while rodando:
+            delta_time = clock.tick(60)
+            mouse_pos = pygame.mouse.get_pos() 
+            tempo_atual = pygame.time.get_ticks()
+
+            # Sincronização do Firebase via timer (a cada 1500 ms)
+            if codigo_sala_atual and estado == JOGO and (tempo_atual - ultimo_sync_firebase > 1500):
+                ultimo_sync_firebase = tempo_atual
+                await firebase_atualizar_estado()
+
+            eventos = pygame.event.get()
+            for evento in eventos:
+                if evento.type == pygame.QUIT: 
+                    rodando = False
+
+                if evento.type == pygame.MOUSEBUTTONUP and evento.button == 1: 
+                    if estado == SPLASH_SCREEN:
+                        estado = MENU
+                        if splash_sound: splash_sound.stop()
+                        if not pygame.mixer.music.get_busy(): pygame.mixer.music.play(-1)
+                    elif estado == MENU:
+                        if "local" in rects_botoes_menu and rects_botoes_menu["local"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            codigo_sala_atual = ""
+                            estado = PROLOGO; PROLOGO_LINES = []; prologo_scroll_y = ALTURA + 50 
+                        elif "online" in rects_botoes_menu and rects_botoes_menu["online"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = SALAS_MENU
+                        elif "opcoes" in rects_botoes_menu and rects_botoes_menu["opcoes"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = OPCOES; estado_anterior_opcoes = "menu" 
+                        elif "sair" in rects_botoes_menu and rects_botoes_menu["sair"].collidepoint(mouse_pos):
+                            pygame.quit()
+                            return
+                    
+                    elif estado == SALAS_MENU:
+                        if "criar" in rects_botoes_salas and rects_botoes_salas["criar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            codigo_aleatorio = "".join(random.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=4))
+                            await firebase_criar_sala(codigo_aleatorio)
+                            estado = PROLOGO; PROLOGO_LINES = []; prologo_scroll_y = ALTURA + 50
+                        elif "entrar" in rects_botoes_salas and rects_botoes_salas["entrar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            input_codigo_sala = ""
+                            estado = ENTRAR_SALA
+                        elif "voltar" in rects_botoes_salas and rects_botoes_salas["voltar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = MENU
+
+                    elif estado == ENTRAR_SALA:
+                        if "conectar" in rects_botoes_entrar and rects_botoes_entrar["conectar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            if input_codigo_sala.strip():
+                                if await firebase_entrar_sala(input_codigo_sala.strip().upper()):
+                                    estado = JOGO
+                        elif "voltar" in rects_botoes_entrar and rects_botoes_entrar["voltar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = SALAS_MENU
+
+                    elif estado == PROLOGO:
+                        if "pular" in rects_botoes_prologo and rects_botoes_prologo["pular"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            PROLOGO_LINES = []; estado = QTD_JOGADORES
+                    elif estado == REGRAS:
+                        if "iniciar" in rects_botoes_regras and rects_botoes_regras["iniciar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            pygame.mixer.music.stop() 
+                            estado = CUTSCENE; cutscene_frame_atual = 0; cutscene_som_iniciado = False 
+                    elif estado == OPCOES:
+                        if "geral-" in rects_botoes_opcoes and rects_botoes_opcoes["geral-"].collidepoint(mouse_pos): VOLUME_GERAL = max(0.0, round(VOLUME_GERAL - 0.1, 1))
+                        elif "geral+" in rects_botoes_opcoes and rects_botoes_opcoes["geral+"].collidepoint(mouse_pos): VOLUME_GERAL = min(1.0, round(VOLUME_GERAL + 0.1, 1))
+                        elif "musica-" in rects_botoes_opcoes and rects_botoes_opcoes["musica-"].collidepoint(mouse_pos): VOLUME_MUSICA = max(0.0, round(VOLUME_MUSICA - 0.1, 1))
+                        elif "musica+" in rects_botoes_opcoes and rects_botoes_opcoes["musica+"].collidepoint(mouse_pos): VOLUME_MUSICA = min(1.0, round(VOLUME_MUSICA + 0.1, 1))
+                        elif "efeitos-" in rects_botoes_opcoes and rects_botoes_opcoes["efeitos-"].collidepoint(mouse_pos): VOLUME_EFEITOS = max(0.0, round(VOLUME_EFEITOS - 0.1, 1))
+                        elif "efeitos+" in rects_botoes_opcoes and rects_botoes_opcoes["efeitos+"].collidepoint(mouse_pos): VOLUME_EFEITOS = min(1.0, round(VOLUME_EFEITOS + 0.1, 1))
+                        elif "voltar" in rects_botoes_opcoes and rects_botoes_opcoes["voltar"].collidepoint(mouse_pos):
+                            estado = PAUSA if estado_anterior_opcoes == "pausa" else MENU; estado_anterior_opcoes = None 
+                        pygame.mixer.music.set_volume(VOLUME_GERAL * VOLUME_MUSICA)
+                    elif estado == QTD_JOGADORES:
+                        for i in range(2, 5):
+                            if i in rects_botoes_qtd and rects_botoes_qtd[i].collidepoint(mouse_pos):
+                                if click_sound: click_sound.play()
+                                num_jogadores = i; jogo.criar_jogadores(num_jogadores); nomes = ["", "", "", ""]; estado = NOME; break
+                    elif estado == NOME:
+                        if "confirmar" in rects_botoes_nome and rects_botoes_nome["confirmar"].collidepoint(mouse_pos):
+                            for i in range(num_jogadores):
+                                if nomes[i].strip(): jogo.peoes[i]["nome"] = nomes[i].strip()
+                            estado = SELECAO_PERSONAGEM
+                    elif estado == SELECAO_PERSONAGEM:
+                        for i in range(1, len(selecao_sprites) + 1):
+                            if i in rects_botoes_selecao and rects_botoes_selecao[i].collidepoint(mouse_pos) and i not in personagens_escolhidos:
+                                jogo.peoes[jogador_selecionando]["personagem_id"] = i
+                                personagens_escolhidos.append(i); jogador_selecionando += 1
+                                if jogador_selecionando >= num_jogadores:
+                                    jogador_selecionando = 0; personagens_escolhidos = []; estado = REGRAS 
+                                break
+                    elif estado == PAUSA:
+                        if "continuar" in rects_botoes_pausa and rects_botoes_pausa["continuar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = JOGO; pygame.mixer.music.unpause()
+                        elif "opcoes" in rects_botoes_pausa and rects_botoes_pausa["opcoes"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = OPCOES; estado_anterior_opcoes = "pausa"
+                        elif "menu" in rects_botoes_pausa and rects_botoes_pausa["menu"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = MENU; pygame.mixer.music.unpause(); jogo.resetar_partida()
+
+                if evento.type == pygame.KEYDOWN:
+                    if estado == SPLASH_SCREEN: 
+                        estado = MENU
+                        if splash_sound: splash_sound.stop()
+                        if not pygame.mixer.music.get_busy(): pygame.mixer.music.play(-1)
+                    elif estado == PROLOGO:
+                        PROLOGO_LINES = []; estado = QTD_JOGADORES 
+                    elif estado == CUTSCENE:
+                        estado = JOGO
+                        if cutscene_sound: cutscene_sound.stop()
+                        if not pygame.mixer.music.get_busy(): pygame.mixer.music.play(-1)
+                    elif estado == REGRAS: 
+                        pygame.mixer.music.stop(); estado = CUTSCENE; cutscene_frame_atual = 0; cutscene_som_iniciado = False 
+                    elif estado == ENTRAR_SALA:
+                        if evento.key == pygame.K_BACKSPACE: input_codigo_sala = input_codigo_sala[:-1]
+                        elif evento.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            if input_codigo_sala.strip():
+                                if await firebase_entrar_sala(input_codigo_sala.strip().upper()): estado = JOGO
+                        else:
+                            ch = evento.unicode
+                            if ch and len(ch) == 1 and ch.isprintable() and len(input_codigo_sala) < 6: input_codigo_sala += ch.upper()
+                    elif estado == NOME:
+                        if evento.key == pygame.K_TAB: foco_jogador = (foco_jogador + 1) % num_jogadores
+                        elif evento.key == pygame.K_BACKSPACE: nomes[foco_jogador] = nomes[foco_jogador][:-1]
+                        elif evento.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                             for i in range(num_jogadores):
+                                 if nomes[i].strip(): jogo.peoes[i]["nome"] = nomes[i].strip()
+                             estado = SELECAO_PERSONAGEM
+                        else:
+                            ch = evento.unicode
+                            if ch and len(ch) == 1 and ch.isprintable() and len(nomes[foco_jogador]) < 18: nomes[foco_jogador] += ch
+                    elif estado == JOGO:
+                        if evento.key == pygame.K_ESCAPE: estado = PAUSA; pygame.mixer.music.pause() 
+                        else:
+                            jogador = jogo.peoes[jogo.jogador_atual]
+                            if evento.key == jogador["tecla"]:
+                                if not animacao_em_andamento and not jogo.aguardando_carta and estado_anim_dado == "nenhum":
+                                    estado_anim_dado = "rolando"; timer_anim_dado = 0; dado_frame_timer = 0
+                                    if dice_roll_sound: dice_roll_sound.stop(); dice_roll_sound.play()
+                                elif jogo.aguardando_carta:
+                                    efeitos = jogo.aplicar_carta(jogador, jogo.carta_atual)
+                                    jogo.aguardando_carta = False; jogo.mensagem_carta = None; jogador['dado'] = 0 
+                                    movimento = efeitos.get("mov", 0)
+                                    if "voltar_turno" in efeitos: movimento = jogador["pos_anterior"] - jogador["pos"] 
+                                    elif "voltar_inicio_fileira" in efeitos: movimento = ((jogador["pos"] // 8) * 8) - jogador["pos"] 
+                                    if movimento != 0:
+                                        destino_final = max(0, min(jogo.NUM_CASAS - 1, jogador["pos"] + movimento))
+                                        animacao_em_andamento = True; peao_animando = jogador; passos_restantes = abs(destino_final - jogador["pos"])
+                                        passos_direcao = 1 if destino_final > jogador["pos"] else -1; o_que_fazer_depois_anim = "AVANCAR_TURNO" 
+                                    else: jogo.avancar_turno(replay=efeitos.get("replay", False))
+                    elif estado == PAUSA and evento.key == pygame.K_ESCAPE: 
+                        estado = JOGO; pygame.mixer.music.unpause()
+
+            if estado != PAUSA:
+                # 1. Atualizações de Tela de Splash (Sem autoplay forçado de áudio)
+                if estado == SPLASH_SCREEN:
+                    if not splash_som_iniciado and splash_sound: 
+                        # Inicia o som apenas se a interação for permitida pelo navegador
+                        try: splash_sound.play() 
+                        except: pass
+                        splash_som_iniciado = True
+                    if not splash_anim_concluida and splash_frames:
+                        splash_timer_frame += delta_time
+                        if splash_timer_frame > TEMPO_FRAME_SPLASH: splash_timer_frame = 0; splash_frame_atual += 1
+                        if splash_frame_atual >= len(splash_frames): splash_frame_atual = len(splash_frames) - 2; splash_anim_concluida = True
+                
+                # 2. Atualizações do Prólogo
+                if estado == PROLOGO:
+                    prologo_scroll_y -= 0.85 * (delta_time / 16.6) 
+                    if not PROLOGO_LINES:
+                        max_width = LARGURA * 0.8 
+                        for pagina in jogo.PAGINAS_DA_LORE:
+                            paragrafos = pagina.split('\n\n') 
+                            for paragrafo in paragrafos:
+                                palavras = paragrafo.replace('\n', ' ').split(' ')
+                                linha_atual = ""
+                                for palavra in palavras:
+                                    linha_teste = linha_atual + palavra + " "
+                                    if fonte_prologo.size(linha_teste)[0] < max_width:
+                                        linha_atual = linha_teste
+                                    else:
+                                        PROLOGO_LINES.append(linha_atual)
+                                        linha_atual = palavra + " "
+                                PROLOGO_LINES.append(linha_atual) 
+                                PROLOGO_LINES.append("") 
+                    pos_final = prologo_scroll_y + (len(PROLOGO_LINES) * fonte_prologo.get_linesize())
+                    if pos_final < 0: 
+                        PROLOGO_LINES = [] 
+                        estado = QTD_JOGADORES 
+
+                # 3. Atualizações de Cutscene
+                if estado == CUTSCENE and cutscene_frames:
+                    if not cutscene_som_iniciado and cutscene_sound: 
+                        try: cutscene_sound.play() 
+                        except: pass
+                        cutscene_som_iniciado = True
+                    cutscene_timer_frame += delta_time
+                    if cutscene_timer_frame > TEMPO_FRAME_CUTSCENE: cutscene_timer_frame = 0; cutscene_frame_atual += 1
+                    if cutscene_frame_atual >= len(cutscene_frames): 
+                        estado = JOGO
+                        if cutscene_sound: cutscene_sound.stop()
+                        try: pygame.mixer.music.play(-1)
+                        except: pass
+
+                # 4. Atualização do Cursor na Tela de Nome
+                if estado == NOME:
+                    cursor_timer += 1
+                    if cursor_timer > 25: 
+                        cursor_on = not cursor_on
+                        cursor_timer = 0
+
+                # 5. Atualização dos Frames de Animação dos Peões
+                timer_frame += delta_time
+                if timer_frame > TEMPO_FRAME:
+                    timer_frame = 0
+                    frame_atual = (frame_atual + 1) % 2
+
+                # 6. Animação do Dado (Bloco independente)
+                if estado_anim_dado == "rolando":
+                    timer_anim_dado += delta_time; dado_frame_timer += delta_time
+                    if dado_frame_timer > TEMPO_FRAME_DADO and dice_roll_sprites:
+                        dado_frame_timer = 0; dado_frame_atual = random.randint(0, len(dice_roll_sprites) - 1)
+                    if timer_anim_dado > DURACAO_ANIM_DADO:
+                        estado_anim_dado = "resultado"; timer_anim_dado = 0 
+                        jogador = jogo.peoes[jogo.jogador_atual]
+                        dado_resultado_sorteado = jogo.jogar_vez(jogador)
+                        jogador['dado'] = dado_resultado_sorteado 
+
+                if estado_anim_dado == "resultado":
+                    timer_anim_dado += delta_time
+                    if timer_anim_dado > DURACAO_MOSTRAR_DADO:
+                        estado_anim_dado = "nenhum"; timer_anim_dado = 0
+                        if dice_roll_sound: dice_roll_sound.stop()
+                        animacao_em_andamento = True; peao_animando = jogo.peoes[jogo.jogador_atual]
+                        passos_restantes = dado_resultado_sorteado; passos_direcao = 1; o_que_fazer_depois_anim = "PUXAR_CARTA"; dado_resultado_sorteado = 0 
+
+                # 7. Animação de Movimento dos Peões (Bloco independente)
+                if animacao_em_andamento:
+                    timer_animacao += delta_time 
+                    if timer_animacao > TEMPO_PASSO: 
+                        timer_animacao = 0
+                        if passos_restantes > 0:
+                            peao_animando["pos"] += passos_direcao; passos_restantes -= 1
+                            if move_sound: move_sound.play()
+                        if passos_restantes == 0:
+                            animacao_em_andamento = False
+                            peao_animando["pos"] = max(0, min(jogo.NUM_CASAS - 1, peao_animando["pos"]))
+                            if o_que_fazer_depois_anim == "PUXAR_CARTA":
+                                if jogo.is_escolha_pilula_final(peao_animando["pos"]):
+                                    pilula_final_peao = peao_animando; estado = PILULA_FINAL; jogo.sortear_pilulas_final()
+                                else: jogo.puxar_carta(peao_animando) 
+                            elif o_que_fazer_depois_anim == "AVANCAR_TURNO":
+                                jogo.avancar_turno()
+                            o_que_fazer_depois_anim = None 
+
+            TELA.fill(PRETO_MATRIX)
+            if estado == SPLASH_SCREEN: desenhar_splash_screen(splash_frames, splash_frame_atual, splash_anim_concluida)
+            elif estado == MENU: desenhar_menu(rain_effect)
+            elif estado == SALAS_MENU: desenhar_salas_menu(rain_effect)
+            elif estado == ENTRAR_SALA: desenhar_entrar_sala(rain_effect)
+            elif estado == OPCOES: desenhar_opcoes(rain_effect, VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, estado_anterior_opcoes)
+            elif estado == QTD_JOGADORES: desenhar_qtd_jogadores(rain_effect)
+            elif estado == NOME: desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on)
+            elif estado == SELECAO_PERSONAGEM: desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_escolhidos)
+            elif estado == PROLOGO: prologo_scroll_y = desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES) 
+            elif estado == CUTSCENE: desenhar_cutscene(cutscene_frames, cutscene_frame_atual) 
+            elif estado == REGRAS: desenhar_regras()
+            elif estado == JOGO: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado)
+            elif estado == PAUSA: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado); desenhar_pausa() 
+
+            pygame.display.flip()
+            await asyncio.sleep(0) # Essencial para o navegador não congelar
+
+    except Exception as e:
+        traceback.print_exc()
+        print(f"Erro fatal detectado no loop principal: {e}")
 
 if __name__ == "__main__":
     asyncio.run(main())
