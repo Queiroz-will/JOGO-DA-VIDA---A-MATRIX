@@ -373,7 +373,7 @@ def desenhar_menu():
     TELA.fill(PRETO_MATRIX)
     rain_effect.update_and_draw(TELA)
     desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
-    btn_w, btn_h = 500, 70 # Aumentado de 350 para 500
+    btn_w, btn_h = 350, 70
     btn_x = LARGURA // 2 - btn_w // 2
     y_start = ALTURA * 0.35
     desenhar_botao(TELA, "Modo Local (Pass-and-Play)", btn_x, y_start, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
