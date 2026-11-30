@@ -98,7 +98,7 @@ def desenhar_botao(tela, texto, x, y, w, h, cor_fundo, cor_hover, fonte, click_s
                 click_sound.play()
             except:
                 pass
-        pygame.time.delay(150)
+        
         return True
     return False
 

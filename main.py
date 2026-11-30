@@ -1,5 +1,5 @@
 # main.py
-# Versão Multiplayer Online (Pygbag / Firebase) + Otimizações Web + Traceback
+# Versão Multiplayer Online (Pygbag / Firebase) + Frames Pré-escalonados + Otimizado
 
 import pygame
 import asyncio
@@ -113,7 +113,6 @@ def carregar_assets():
     global personagem_sprites, selecao_sprites, peao_sprites, splash_frames, cutscene_frames, regras_bg_sprite
     global dice_roll_sprites, dice_result_sprites
 
-    # Otimização de frames para navegador (evita estouro de memória no Pygbag)
     is_web = (sys.platform == "emscripten")
     step_splash = 6 if is_web else 1
     step_cut = 6 if is_web else 1
@@ -174,10 +173,12 @@ def carregar_assets():
             progresso += 1; yield progresso, total_assets
         except: pass
 
+    # Pré-escala os frames de splash na carga para evitar travamentos no loop
     for i in range(1, 189, step_splash): 
         try:
             img = pygame.image.load(os.path.join("assets", "frames_splash", f"{i:04d}.png")).convert_alpha()
-            splash_frames.append(img)
+            img_escalada = pygame.transform.scale(img, (LARGURA, ALTURA))
+            splash_frames.append(img_escalada)
         except: pass
         progresso += 1; yield progresso, total_assets
 
@@ -199,10 +200,12 @@ def carregar_assets():
         except: pass
         progresso += 1; yield progresso, total_assets
 
+    # Pré-escala os frames de cutscene na carga
     for i in range(1, 172, step_cut): 
         try:
             img = pygame.image.load(os.path.join("assets", "frames_cutscene", f"{i:04d}.png")).convert_alpha()
-            cutscene_frames.append(img)
+            img_escalada = pygame.transform.scale(img, (LARGURA, ALTURA))
+            cutscene_frames.append(img_escalada)
         except: pass
         progresso += 1; yield progresso, total_assets
 
@@ -280,7 +283,7 @@ async def firebase_atualizar_estado():
         pass
 
 
-# Telas de Desenho (Menu, Salas, Opções, etc.)
+# Telas de Desenho
 rects_botoes_menu = {}
 rects_botoes_salas = {}
 rects_botoes_entrar = {}
@@ -297,10 +300,10 @@ rects_botoes_fim = {}
 def desenhar_splash_screen(splash_frames, splash_frame_atual, splash_anim_concluida):
     TELA.fill(PRETO_MATRIX)
     if splash_frames and splash_frame_atual < len(splash_frames): 
-        frame_original = splash_frames[splash_frame_atual]
-        frame_esticado = pygame.transform.scale(frame_original, (LARGURA, ALTURA))
-        TELA.blit(frame_esticado, (0, 0))
-    elif not splash_frames or splash_anim_concluida:
+        frame_atual_img = splash_frames[splash_frame_atual]
+        TELA.blit(frame_atual_img, (0, 0))
+    # Trocado elif por if para desenhar o texto por cima da imagem quando concluir ou se não houver frames
+    if not splash_frames or splash_anim_concluida:
         desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.3, BRANCO, True, fonte_titulo)
         desenhar_texto(TELA, "APERTE QUALQUER TECLA PARA COMEÇAR", LARGURA//2, ALTURA - 100, BRANCO, True, fonte_botao)
 
@@ -310,7 +313,6 @@ def desenhar_menu(rain_effect):
     TELA.fill(PRETO_MATRIX)
     rain_effect.update_and_draw(TELA)
     desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
-    # Largura aumentada para 440 para o texto "Salas Online (Multiplayer)" caber perfeitamente
     btn_w, btn_h = 440, 60
     btn_x = LARGURA // 2 - btn_w // 2
     y_start = ALTURA * 0.35
@@ -481,9 +483,8 @@ def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
 def desenhar_cutscene(cutscene_frames, cutscene_frame_atual):
     TELA.fill(PRETO_MATRIX) 
     if cutscene_frames and cutscene_frame_atual < len(cutscene_frames):
-        frame_original = cutscene_frames[cutscene_frame_atual]
-        frame_esticado = pygame.transform.scale(frame_original, (LARGURA, ALTURA))
-        TELA.blit(frame_esticado, (0, 0))
+        frame_atual_img = cutscene_frames[cutscene_frame_atual]
+        TELA.blit(frame_atual_img, (0, 0))
     else:
         desenhar_texto(TELA, "Carregando...", LARGURA//2, ALTURA//2, BRANCO, True, fonte)
 
@@ -838,10 +839,9 @@ async def main():
                         estado = JOGO; pygame.mixer.music.unpause()
 
             if estado != PAUSA:
-                # 1. Atualizações de Tela de Splash (Sem autoplay forçado de áudio)
+                # 1. Atualizações de Tela de Splash
                 if estado == SPLASH_SCREEN:
                     if not splash_som_iniciado and splash_sound: 
-                        # Inicia o som apenas se a interação for permitida pelo navegador
                         try: splash_sound.play() 
                         except: pass
                         splash_som_iniciado = True
@@ -901,7 +901,7 @@ async def main():
                     timer_frame = 0
                     frame_atual = (frame_atual + 1) % 2
 
-                # 6. Animação do Dado (Bloco independente)
+                # 6. Animação do Dado
                 if estado_anim_dado == "rolando":
                     timer_anim_dado += delta_time; dado_frame_timer += delta_time
                     if dado_frame_timer > TEMPO_FRAME_DADO and dice_roll_sprites:
@@ -920,7 +920,7 @@ async def main():
                         animacao_em_andamento = True; peao_animando = jogo.peoes[jogo.jogador_atual]
                         passos_restantes = dado_resultado_sorteado; passos_direcao = 1; o_que_fazer_depois_anim = "PUXAR_CARTA"; dado_resultado_sorteado = 0 
 
-                # 7. Animação de Movimento dos Peões (Bloco independente)
+                # 7. Animação de Movimento dos Peões
                 if animacao_em_andamento:
                     timer_animacao += delta_time 
                     if timer_animacao > TEMPO_PASSO: 
