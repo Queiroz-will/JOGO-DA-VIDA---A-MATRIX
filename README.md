@@ -1,53 +1,68 @@
 # 🟢 Jogo da Vida: A Matrix
 
-Um simulador de jogo de tabuleiro digital desenvolvido inteiramente em **Python** e **Pygame**, inspirado no universo de Matrix. O projeto vai muito além de um jogo simples, englobando controle complexo de estados (State Machine), renderização customizada de UI e algoritmos de probabilidade.
+Jogo de tabuleiro digital multiplataforma desenvolvido em **Python** e **Pygame**, inspirado no universo de Matrix, com suporte a **Modo Local (Pass-and-Play)**, **Multiplayer Online com Lobby estilo Among Us (Firebase)** e **Build Web/Celular (Pygbag)**.
 
-## 💻 Sobre o Projeto
+## 🚀 Principais Recursos
 
-O objetivo deste projeto foi aplicar conceitos avançados de lógica de programação, modularização de código e manipulação de assets visuais/sonoros. O jogo simula um tabuleiro em zigue-zague onde até 4 jogadores disputam uma corrida contra o sistema, enfrentando eventos aleatórios baseados no código-fonte do jogo.
-
-### 🚀 Principais Destaques Técnicos
-* **Máquina de Estados (State Machine):** Navegação fluida entre mais de 15 estados diferentes (Splash Screen, Loading, Menu, Cutscenes, Gameplay, Pausa, Tela de Fim).
-* **Loading Dinâmico:** Sistema de carregamento assíncrono de assets (mais de 300 frames de animação e arquivos de áudio) com barra de progresso em tempo real.
-* **Separação de Responsabilidades (Clean Code):**
-  * `main.py`: Responsável pelo loop principal, controle de eventos (event listener) e renderização visual.
-  * `jogo.py`: Isola toda a regra de negócio, algoritmos de tabuleiro, mecânicas de buff/nerf (probabilidades dinâmicas de 60/40) e controle de turnos.
-  * `utils.py`: Biblioteca de componentes visuais reutilizáveis (botões customizados, formatação de textos em blocos, efeito Matrix Rain).
-* **Efeitos Visuais Customizados:** Implementação matemática orientada a objetos do efeito "Matrix Rain" caindo na tela de fundo.
-
-## 🛠️ Tecnologias Utilizadas
-* **Python 3.x**
-* **Pygame** (Engine gráfica e manipulação de áudio)
-* Matemática e Probabilidade (`random`)
-* Manipulação do Sistema (`os`, `sys`)
+- **Multiplayer Online com Lobby (estilo Among Us):** crie uma sala com código de 4 dígitos, aguarde outros jogadores (2 a 4), personalize seu próprio nome e avatar em tempo real e inicie a partida quando houver pelo menos 2 jogadores conectados.
+- **Sincronização Real por Turnos:** cada jogador joga do próprio PC ou celular na sua vez, com sincronização de movimentação, cartas recebidas, pílula final e tela de vitória.
+- **Suporte Multiplataforma:** teclado no desktop (`A`, `G`, `J`, `L` ou `Espaço`/`Enter` no online), botões de toque para celular/tablet e áudio otimizado em `.ogg` para navegadores.
+- **Máquina de Estados & Efeitos Visuais:** loading progressivo assíncrono, prólogo animado, cutscene, tabuleiro zigue-zague de 64 casas, baralho temático e efeito *Matrix Rain* com cache de glifos.
 
 ## 📂 Estrutura do Projeto
 
 ```text
-📦 JOGO-DA-VIDA---A-MATRIX
- ┣ 📂 assets/                # Imagens, fontes, spritesheets e sons do jogo
- ┃ ┣ 📂 dados/               # Sprites de rolagem e faces do dado
- ┃ ┣ 📂 frames_cutscene/     # Frames renderizados para as cutscenes
- ┃ ┣ 📂 frames_splash/       # Animação de entrada
- ┃ ┣ 📂 images/              # Backgrounds e assets estáticos
- ┃ ┣ 📂 personagens/         # Sprites de movimentação dos peões
- ┃ ┗ 🎵 *.mp3 / *.wav        # Efeitos sonoros e trilhas
- ┣ 📜 main.py                # Ponto de entrada e Loop Principal da engine gráfica
- ┣ 📜 jogo.py                # Core da lógica de negócio e regras do tabuleiro
- ┗ 📜 utils.py               # Funções auxiliares de renderização gráfica e UI
+JOGO-DA-VIDA---A-MATRIX/
+├── main.py                  # Loop assíncrono, máquina de estados, UI e sincronização Firebase
+├── jogo.py                  # Regras do tabuleiro, baralho de cartas, turnos e pílula final
+├── utils.py                 # Componentes de UI reutilizáveis e MatrixRain
+├── assets/                  # Sprites, fundos e áudios (.ogg)
+├── build/web/               # Build web gerada via Pygbag (pronta para GitHub Pages)
+├── scripts/
+│   ├── build_web.py         # Script multiplataforma para gerar build web limpa
+│   └── smoke_test.py        # Testes automatizados (local + protocolo 2 jogadores + UI)
+├── docs/
+│   ├── ARQUITETURA.md       # Arquitetura, módulos e máquina de estados
+│   ├── MULTIPLAYER_FIREBASE.md # Fluxo do lobby, schema JSON e regras do Firebase RTDB
+│   └── BUILD_E_DEPLOY.md    # Passo a passo de build web, testes e deploy (gh-pages)
+├── Makefile                 # Atalhos para setup, execução, testes e build
+├── requirements.txt         # Dependência de runtime (Pygame)
+└── requirements-web.txt     # Dependências para build web (Pygame + Pygbag)
+```
 
-⚙️ Como Executar
-Certifique-se de ter o Python instalado na sua máquina.
+## ⚙️ Como Executar
 
-Clone este repositório:
+### Com `Makefile` (Linux / macOS)
 
-Bash
-git clone [https://github.com/SEU_USUARIO/jogo-da-vida-matrix.git](https://github.com/SEU_USUARIO/jogo-da-vida-matrix.git)
-Instale a dependência do Pygame:
+```bash
+make help        # Lista todos os comandos disponíveis
+make setup       # Cria .venv e instala o Pygame
+make run         # Inicia o jogo localmente
+make run-multi   # Abre 2 janelas para testar Lobby + Multiplayer online
+make test        # Executa os testes automatizados
+make build-web   # Gera build web limpa em build/web/
+make serve-web   # Testa a build web em http://127.0.0.1:8000
+```
 
-Bash
-pip install pygame
-Execute o arquivo principal:
+### Sem `Makefile` (Windows / Manual)
 
-Bash
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows:     .venv\Scripts\activate
+pip install -r requirements.txt
 python main.py
+```
+
+Para gerar a build web manualmente:
+
+```bash
+pip install -r requirements-web.txt
+python scripts/build_web.py
+```
+
+## 📚 Documentação
+
+- [Arquitetura do Projeto](docs/ARQUITETURA.md)
+- [Multiplayer Online, Lobby e Firebase](docs/MULTIPLAYER_FIREBASE.md)
+- [Guia de Execução, Build Web e Deploy](docs/BUILD_E_DEPLOY.md)

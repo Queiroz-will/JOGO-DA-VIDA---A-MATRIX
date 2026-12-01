@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Gera a build web (Pygbag) em build/web/ a partir de uma cópia limpa.
+
+Por que usar staging temporário?
+O Pygbag 0.9.3 empacota subpastas de diretórios locais (como .venv/, docs/, scripts/).
+Copiar apenas os arquivos de runtime garante um pacote enxuto (~15 MB) e reproduzível
+tanto no Linux quanto no Windows.
+"""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+APP_NAME = "jogo-da-vida---a-matrix"
+RUNTIME_FILES = ["main.py", "jogo.py", "utils.py", "README.md"]
+OUTPUT_FILES = [
+    "index.html",
+    "favicon.png",
+    f"{APP_NAME}.apk",
+    f"{APP_NAME}.tar.gz",
+]
+
+
+def main() -> int:
+    build_web_dir = ROOT / "build" / "web"
+    web_cache_dir = ROOT / "build" / "web-cache"
+    build_web_dir.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="matrix_web_build_") as tmp:
+        stage = Path(tmp) / APP_NAME
+        stage.mkdir(parents=True, exist_ok=True)
+
+        for fname in RUNTIME_FILES:
+            src = ROOT / fname
+            if src.exists():
+                shutil.copy2(src, stage / fname)
+
+        shutil.copytree(ROOT / "assets", stage / "assets")
+
+        if web_cache_dir.exists():
+            shutil.copytree(web_cache_dir, stage / "build" / "web-cache")
+
+        cmd = [sys.executable, "-m", "pygbag", "--build", str(stage)]
+        print(f"[build_web] Executando: {' '.join(cmd)}")
+        result = subprocess.run(cmd, check=False)
+        if result.returncode != 0:
+            print(f"[build_web] ERRO: pygbag saiu com código {result.returncode}", file=sys.stderr)
+            return result.returncode
+
+        stage_out = stage / "build" / "web"
+        for out_name in OUTPUT_FILES:
+            src = stage_out / out_name
+            if not src.exists():
+                print(f"[build_web] ERRO: arquivo esperado não encontrado: {src}", file=sys.stderr)
+                return 1
+            shutil.copy2(src, build_web_dir / out_name)
+
+        # Atualiza cache local se o Pygbag baixou algo novo
+        stage_cache = stage / "build" / "web-cache"
+        if stage_cache.exists() and not web_cache_dir.exists():
+            shutil.copytree(stage_cache, web_cache_dir)
+
+    tar_path = build_web_dir / f"{APP_NAME}.tar.gz"
+    with tarfile.open(tar_path, "r:gz") as tf:
+        members = tf.getnames()
+
+    leaked = [m for m in members if ".venv" in m or "/docs/" in m or "/scripts/" in m]
+    if leaked:
+        print(f"[build_web] ERRO: arquivos indesejados no pacote: {leaked[:5]}", file=sys.stderr)
+        return 1
+
+    apk_mb = (build_web_dir / f"{APP_NAME}.apk").stat().st_size / (1024 * 1024)
+    tar_mb = tar_path.stat().st_size / (1024 * 1024)
+    print(f"[build_web] Build concluída com sucesso em: {build_web_dir}")
+    print(f"[build_web] Arquivos empacotados: {len(members)} | APK: {apk_mb:.1f} MB | TAR.GZ: {tar_mb:.1f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
