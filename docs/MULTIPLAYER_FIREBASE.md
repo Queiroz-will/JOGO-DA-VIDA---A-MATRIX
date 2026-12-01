@@ -26,7 +26,7 @@ Durante o jogo (`JOGO`, `PILULA_FINAL`, `PILULA_FALHA`, `FIM`):
 - Apenas o jogador da vez (`meu_idx == jogo.jogador_atual`) pode jogar o dado, dispensar a carta ou escolher a pílula final.
 - No início do movimento, o jogador da vez publica um evento `tipo: "movimento"` (destino/dado) para os espectadores iniciarem a animação casa a casa (sem teleporte).
 - Nos demais marcos (carta, fim do movimento, pílula, falha, vitória) publica `PATCH` em `/salas/{codigo}.json`.
-- **CAS de versão:** antes do `PATCH`, o cliente lê a `versao` remota (+ ETag) e só grava se ninguém avançou; em conflito `412`/`versao` maior, reaplica o snapshot e aborta a escrita.
+- **Versão:** antes do `PATCH`, o cliente lê a `versao` remota e só grava se ninguém avançou. O Firebase não aceita `if-match` em `PATCH`, então a trava é o número `versao`. Se a remota estiver maior, reaplica o snapshot e aborta a escrita.
 - Espectadores fazem polling (~1 s) e aplicam snapshot quando `versao_remota > versao_local`, interpolando peões remotos.
 
 ## Auth anônima, TTL e limpeza

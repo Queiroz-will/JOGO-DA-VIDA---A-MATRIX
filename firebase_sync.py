@@ -826,7 +826,7 @@ async def firebase_sair_sala(extra_reset: Optional[Callable] = None):
 
 
 async def publicar_estado_cas(payload_builder: Callable[[int], dict], tentativas: int = 3) -> bool:
-    """CAS: lê versão remota (+ ETag) e só publica se ninguém avançou a versão."""
+    """Só grava se a versao remota não avançou. Sem if-match: o Firebase recusa esse cabeçalho em PATCH."""
     if not validar_codigo_sala(session.codigo_sala):
         return False
     await garantir_auth_anonima()
@@ -843,22 +843,16 @@ async def publicar_estado_cas(payload_builder: Callable[[int], dict], tentativas
             base = session.versao_partida
         nova = base + 1
         payload = payload_builder(nova)
-        headers = {}
-        if session._etag_sala:
-            headers["if-match"] = session._etag_sala
-        resp, status, etag = await firebase_http(
+        resp, status, _etag = await firebase_http(
             _sala_url(session.codigo_sala),
             method="PATCH",
             data=payload,
-            headers=headers or None,
         )
         if status == 412:
             continue
         if _erro_firebase(resp):
             session.msg_rede = f"Erro ao sincronizar: {resp['error']}"
             return False
-        if etag:
-            session._etag_sala = etag
         session.versao_partida = nova
         return True
     session.msg_rede = "Conflito de versão; tente novamente."
