@@ -30,7 +30,7 @@ run-multi: $(PYTHON) ## Abre 2 janelas simultâneas para testar Lobby + Multipla
 	$(PYTHON) main.py & $(PYTHON) main.py & wait
 
 check: $(PYTHON) ## Verifica a sintaxe Python dos módulos principais
-	$(PYTHON) -m py_compile main.py jogo.py utils.py scripts/build_web.py scripts/smoke_test.py
+	$(PYTHON) -m py_compile main.py jogo.py utils.py firebase_sync.py lobby_ui.py scripts/build_web.py scripts/smoke_test.py
 	@echo "Sintaxe OK!"
 
 test: $(PYTHON) ## Roda os testes automatizados (regras locais + protocolo multiplayer + UI)

@@ -16,7 +16,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "jogo-da-vida---a-matrix"
-RUNTIME_FILES = ["main.py", "jogo.py", "utils.py", "README.md"]
+RUNTIME_FILES = ["main.py", "jogo.py", "utils.py", "firebase_sync.py", "lobby_ui.py", "README.md"]
 OUTPUT_FILES = [
     "index.html",
     "favicon.png",

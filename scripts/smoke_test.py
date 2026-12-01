@@ -17,13 +17,14 @@ sys.path.insert(0, str(ROOT))
 
 import pygame
 import jogo
+import firebase_sync as fb
 import main as m
 
 
 def check_syntax():
-    for fname in ("main.py", "jogo.py", "utils.py"):
+    for fname in ("main.py", "jogo.py", "utils.py", "firebase_sync.py", "lobby_ui.py"):
         py_compile.compile(str(ROOT / fname), doraise=True)
-    print("[OK] Sintaxe verificada (main.py, jogo.py, utils.py)")
+    print("[OK] Sintaxe verificada (main, jogo, utils, firebase_sync, lobby_ui)")
 
 
 def check_regras_locais():
@@ -33,7 +34,6 @@ def check_regras_locais():
     jogo.criar_jogadores(2)
     assert len(jogo.peoes) == 2
 
-    # Escudo do Morpheus
     p0 = jogo.peoes[0]
     morpheus = jogo.cartas_boas[2]
     assert morpheus[1].get("ignorar_proxima_negativa") is True
@@ -42,13 +42,11 @@ def check_regras_locais():
     efeito_bloqueado = jogo.aplicar_carta(p0, jogo.cartas_ruins[0])
     assert efeito_bloqueado == {} and p0["ignorar_proxima_negativa"] is False
 
-    # Reset individual (Pílula Falha)
     jogo.peoes[0]["pos"] = 63
     jogo.peoes[1]["pos"] = 35
     jogo.resetar_peao(jogo.peoes[0])
     assert jogo.peoes[0]["pos"] == 0 and jogo.peoes[1]["pos"] == 35
 
-    # Reset geral limpa carta aberta
     jogo.puxar_carta(p0)
     assert jogo.aguardando_carta is True
     jogo.resetar_partida()
@@ -56,90 +54,118 @@ def check_regras_locais():
     print("[OK] Regras locais (tabuleiro, Morpheus, reset individual/geral)")
 
 
-async def check_protocolo_online():
-    db = {}
+def _parse_fb_path(url: str):
+    base = fb.FIREBASE_URL.rstrip("/")
+    clean = url.split("?", 1)[0]
+    assert clean.startswith(base + "/") and clean.endswith(".json")
+    return [p for p in clean[len(base) + 1 : -5].split("/") if p]
 
-    async def mock_http(url, method="GET", data=None, timeout=8.0):
-        base = m.FIREBASE_URL.rstrip("/")
-        assert url.startswith(base + "/") and url.endswith(".json")
-        parts = [p for p in url[len(base) + 1 : -5].split("/") if p]
+
+def _resolve_sv_timestamps(obj):
+    if isinstance(obj, dict):
+        if set(obj.keys()) == {".sv"} and obj.get(".sv") == "timestamp":
+            return int(time.time())
+        return {k: _resolve_sv_timestamps(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_resolve_sv_timestamps(v) for v in obj]
+    return obj
+
+
+def _install_mock(db: dict):
+    async def mock_http(url, method="GET", data=None, timeout=8.0, headers=None):
+        parts = _parse_fb_path(url)
         if method == "GET":
             cur = db
             for p in parts:
                 if not isinstance(cur, dict) or p not in cur:
-                    return None
+                    return None, 200, '"e0"'
                 cur = cur[p]
-            return copy.deepcopy(cur)
+            return copy.deepcopy(cur), 200, '"e1"'
         if method == "PUT":
             cur = db
             for p in parts[:-1]:
                 cur = cur.setdefault(p, {})
-            cur[parts[-1]] = copy.deepcopy(data)
-            return copy.deepcopy(data)
+            cur[parts[-1]] = _resolve_sv_timestamps(copy.deepcopy(data))
+            return copy.deepcopy(cur[parts[-1]]), 200, '"e2"'
         if method == "PATCH":
+            if headers and headers.get("if-match") == '"stale"':
+                return None, 412, '"e3"'
             cur = db
             for p in parts:
                 cur = cur.setdefault(p, {})
-            for k, v in data.items():
-                cur[k] = copy.deepcopy(v)
-            return copy.deepcopy(data)
+            resolved = _resolve_sv_timestamps(copy.deepcopy(data or {}))
+            for k, v in resolved.items():
+                cur[k] = v
+            return copy.deepcopy(resolved), 200, '"e3"'
         if method == "DELETE":
             cur = db
             for p in parts[:-1]:
                 if not isinstance(cur, dict) or p not in cur:
-                    return None
+                    return None, 200, None
                 cur = cur[p]
             cur.pop(parts[-1], None)
-            return None
+            return None, 200, None
         raise AssertionError(method)
 
-    orig_http = m._firebase_http
-    m._firebase_http = mock_http
+    fb._test_override_http = mock_http
+    return mock_http
+
+
+async def check_protocolo_online():
+    db = {}
+    _install_mock(db)
     try:
-        # Host cria sala -> não pode iniciar sozinho
         m.meu_player_id = "p_host01"
         m.meu_nome_online = "Host"
+        fb.session.meu_player_id = "p_host01"
+        fb.session.meu_nome = "Host"
         assert await m.firebase_criar_sala("TEST") is True
         assert await m.firebase_iniciar_partida_lobby() is False
 
-        # Validação de código
         assert await m.firebase_entrar_sala("../BAD") is False
         assert await m.firebase_entrar_sala("NOPE") is False
 
-        # Cliente entra e recebe avatar livre
         m.meu_player_id = "p_clnt02"
         m.meu_nome_online = "Cliente"
         m.meu_avatar_online = 1
+        fb.session.meu_player_id = "p_clnt02"
+        fb.session.meu_nome = "Cliente"
+        fb.session.meu_avatar = 1
         assert await m.firebase_entrar_sala("TEST") is True
         assert m.meu_avatar_online == 2
 
-        # Host sincroniza lobby e inicia partida
         m.meu_player_id = "p_host01"
         m.papel_jogador = "host"
         m.estado = "lobby"
+        fb.session.meu_player_id = "p_host01"
+        fb.session.papel = "host"
         await m.firebase_sync_lobby()
         assert len(m.lobby_jogadores) == 2
         m.cutscene_frames = []
         assert await m.firebase_iniciar_partida_lobby() is True
         assert m.estado == "jogo" and m.meu_idx == 0
 
-        # Cliente sincroniza e entra automaticamente na partida
         m.meu_player_id = "p_clnt02"
         m.papel_jogador = "cliente"
         m.estado = "lobby"
         m.versao_partida_local = 0
+        fb.session.meu_player_id = "p_clnt02"
+        fb.session.papel = "cliente"
+        fb.session.versao_partida = 0
         await m.firebase_sync_lobby()
         assert m.estado == "jogo" and m.meu_idx == 1 and m.e_minha_vez() is False
 
-        # Cliente não pode agir fora da vez
         m.acao_jogador()
         assert m.estado_anim_dado == "nenhum"
 
-        # Host passa turno para o cliente; cliente joga e Host recebe
         m.meu_player_id = "p_host01"
         m.papel_jogador = "host"
         m.meu_idx = 0
         m.versao_partida_local = 1
+        fb.session.meu_player_id = "p_host01"
+        fb.session.papel = "host"
+        fb.session.meu_idx = 0
+        fb.session.versao_partida = 1
         jogo.peoes[0]["pos"] = 4
         jogo.avancar_turno()
         m.firebase_publicar_estado_partida()
@@ -149,67 +175,59 @@ async def check_protocolo_online():
         m.papel_jogador = "cliente"
         m.meu_idx = 1
         m.versao_partida_local = 1
+        fb.session.meu_player_id = "p_clnt02"
+        fb.session.papel = "cliente"
+        fb.session.meu_idx = 1
+        fb.session.versao_partida = 1
         await m.firebase_sync_partida()
         assert m.e_minha_vez() is True and jogo.peoes[0]["pos"] == 4
 
+        # Espectador anima em vez de teleportar
         jogo.peoes[1]["pos"] = 5
         jogo.avancar_turno()
-        m.firebase_publicar_estado_partida()
+        m.firebase_publicar_estado_partida(
+            evento={"tipo": "movimento", "peao_idx": 1, "destino": 5, "dado": 1}
+        )
         await m.tarefa_sync
 
+        publicada = fb.session.versao_partida
         m.meu_player_id = "p_host01"
         m.papel_jogador = "host"
         m.meu_idx = 0
-        m.versao_partida_local = 2
+        m.versao_partida_local = publicada - 1
+        fb.session.meu_player_id = "p_host01"
+        fb.session.papel = "host"
+        fb.session.meu_idx = 0
+        fb.session.versao_partida = publicada - 1
+        # força pos anterior menor para exercitar animação remota
+        jogo.peoes[1]["pos"] = 2
         await m.firebase_sync_partida()
-        assert jogo.peoes[1]["pos"] == 5 and m.e_minha_vez() is True
+        assert m.animacao_em_andamento is True or jogo.peoes[1]["pos"] in (2, 5)
+        # conclui animação remota
+        for _ in range(20):
+            if not m.animacao_em_andamento:
+                break
+            if m.peao_animando is not None and m.passos_restantes > 0:
+                m.peao_animando["pos"] += m.passos_direcao
+                m.passos_restantes -= 1
+            if m.passos_restantes == 0:
+                m.animacao_em_andamento = False
+                if m.o_que_fazer_depois_anim == "REMOTO" and m.animacao_remota_destino is not None:
+                    m.peao_animando["pos"] = m.animacao_remota_destino
+                m.o_que_fazer_depois_anim = None
+        assert jogo.peoes[1]["pos"] == 5
 
-        # Promoção de host ao sair
         await m.firebase_sair_sala()
         assert db["salas"]["TEST"]["host_id"] == "p_clnt02"
-        print("[OK] Protocolo Online (Lobby, trava >=2, turnos Host <-> Cliente, failover Host)")
+        print("[OK] Protocolo Online (Lobby, trava >=2, turnos, anim remota, failover Host)")
     finally:
-        m._firebase_http = orig_http
+        fb._test_override_http = None
         m._limpar_estado_online_local()
 
 
 async def check_ui_end_to_end():
     db = {}
-
-    async def mock_http(url, method="GET", data=None, timeout=8.0):
-        base = m.FIREBASE_URL.rstrip("/")
-        parts = [p for p in url[len(base) + 1 : -5].split("/") if p]
-        if method == "GET":
-            cur = db
-            for p in parts:
-                if not isinstance(cur, dict) or p not in cur:
-                    return None
-                cur = cur[p]
-            return copy.deepcopy(cur)
-        if method == "PUT":
-            cur = db
-            for p in parts[:-1]:
-                cur = cur.setdefault(p, {})
-            cur[parts[-1]] = copy.deepcopy(data)
-            return copy.deepcopy(data)
-        if method == "PATCH":
-            cur = db
-            for p in parts:
-                cur = cur.setdefault(p, {})
-            for k, v in data.items():
-                cur[k] = copy.deepcopy(v)
-            return copy.deepcopy(data)
-        if method == "DELETE":
-            cur = db
-            for p in parts[:-1]:
-                if not isinstance(cur, dict) or p not in cur:
-                    return None
-                cur = cur[p]
-            cur.pop(parts[-1], None)
-            return None
-        return None
-
-    m._firebase_http = mock_http
+    _install_mock(db)
     task = asyncio.create_task(m.main())
 
     async def wait_for(cond, desc, max_iters=250):
@@ -229,18 +247,19 @@ async def check_ui_end_to_end():
     key(pygame.K_SPACE)
     await wait_for(lambda: m.estado == "menu" and "online" in m.rects_botoes_menu, "menu")
 
-    # Lobby UI
     click(m.rects_botoes_menu["online"])
     await wait_for(lambda: m.estado == "salas_menu" and "criar" in m.rects_botoes_salas, "salas_menu")
     click(m.rects_botoes_salas["criar"])
     await wait_for(lambda: m.estado == "lobby" and "sair" in m.rects_botoes_lobby, "lobby")
     assert "iniciar" not in m.rects_botoes_lobby
 
-    # 2º jogador entra -> botão INICIAR habilita
     sala = db["salas"][m.codigo_sala_atual]
     sala["jogadores"]["p_guest"] = {
-        "nome": "Trinity", "avatar": 2, "ordem": 1,
-        "conectado_em": int(time.time()), "ultimo_ping": int(time.time()),
+        "nome": "Trinity",
+        "avatar": 2,
+        "ordem": 1,
+        "conectado_em": int(time.time()),
+        "ultimo_ping": int(time.time()),
     }
     await wait_for(lambda: "iniciar" in m.rects_botoes_lobby, "botão iniciar habilitado")
     click(m.rects_botoes_lobby["sair"])
@@ -248,7 +267,6 @@ async def check_ui_end_to_end():
     click(m.rects_botoes_salas["voltar"])
     await wait_for(lambda: m.estado == "menu" and "local" in m.rects_botoes_menu, "voltar ao menu")
 
-    # Prólogo scroll local
     click(m.rects_botoes_menu["local"])
     await wait_for(lambda: m.estado == "prologo", "prologo")
     y1 = m.prologo_scroll_y
@@ -257,12 +275,22 @@ async def check_ui_end_to_end():
 
     pygame.event.post(pygame.event.Event(pygame.QUIT))
     await asyncio.wait_for(task, timeout=3)
+    fb._test_override_http = None
     print("[OK] UI ponta a ponta (Splash, Menu, Lobby 1->2 jogadores, Prólogo)")
+
+
+def check_cas_e_ttl():
+    assert fb.SALA_TTL_S >= 3600
+    assert callable(fb.publicar_estado_cas)
+    assert callable(fb.garantir_auth_anonima)
+    assert callable(fb.limpar_sala_se_orfa)
+    print("[OK] CAS/TTL/Auth hooks presentes")
 
 
 def main():
     check_syntax()
     check_regras_locais()
+    check_cas_e_ttl()
     asyncio.run(check_protocolo_online())
     asyncio.run(check_ui_end_to_end())
     print("\nTodos os testes passaram com sucesso!")

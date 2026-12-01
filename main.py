@@ -26,33 +26,76 @@ except Exception as e:
     print(f"Aviso: áudio indisponível ({e}).")
 
 # ----------------------------
-# Configuração do Firebase
-# TODO(security): Para produção pública, proteger /salas/$codigo com regras RTDB e Firebase Auth anônimo.
+# Multiplayer (Firebase) — estado em firebase_sync.session
 # ----------------------------
-FIREBASE_URL = "https://jogo-matrix-284c6-default-rtdb.firebaseio.com/"
-ROOM_CODE_RE = re.compile(r"^[A-Z0-9]{4,6}$")
-LOBBY_TIMEOUT_S = 25
-# Timestamp do SERVIDOR do Firebase (o relógio de cada aparelho pode estar errado/diferente).
-TS = {".sv": "timestamp"}
-_ping_visto = {}   # player_id -> (valor_do_ping, quando_eu_vi_mudar)  [relógio local só como cronômetro]
+import firebase_sync as fb
+from firebase_sync import session as online
+import lobby_ui
 
-codigo_sala_atual = ""
+FIREBASE_URL = fb.FIREBASE_URL
+ROOM_CODE_RE = fb.ROOM_CODE_RE
+LOBBY_TIMEOUT_S = fb.LOBBY_TIMEOUT_S
+
+# Compat / atalhos locais usados pelo loop e pelos testes
 input_codigo_sala = ""
-papel_jogador = None  # "host" ou "cliente"
-meu_player_id = "p_" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8))
-meu_nome_online = f"Prog_{meu_player_id[-4:].upper()}"
-meu_avatar_online = 1
+pilula_final_peao = None
+vencedor_nome = ""
+cutscene_duracao_ms = 0
+animacao_remota_idx = None
+animacao_remota_destino = None
+animacao_remota_passos = 0
+animacao_remota_direcao = 1
+timer_animacao_remota = 0
+aviso_copia_ate = 0
+
+# Espelhos legados (smoke_test / UI) <-> online session
+codigo_sala_atual = ""
+papel_jogador = None
+meu_player_id = online.meu_player_id
+meu_nome_online = online.meu_nome
+meu_avatar_online = online.meu_avatar
 meu_idx = None
 host_id_sala = ""
 max_jogadores_sala = 4
 lobby_jogadores = []
 editando_nome_lobby = False
 versao_partida_local = 0
-ultimo_ping_enviado = 0.0
-aviso_copia_ate = 0
-pilula_final_peao = None
-vencedor_nome = ""
-cutscene_duracao_ms = 0
+
+
+def _pull_online():
+    """Copia session -> espelhos do main."""
+    global codigo_sala_atual, papel_jogador, meu_player_id, meu_nome_online, meu_avatar_online
+    global meu_idx, host_id_sala, max_jogadores_sala, lobby_jogadores, editando_nome_lobby
+    global versao_partida_local, msg_rede, aviso_copia_ate, tarefa_sync
+    codigo_sala_atual = online.codigo_sala
+    papel_jogador = online.papel
+    meu_player_id = online.meu_player_id
+    meu_nome_online = online.meu_nome
+    meu_avatar_online = online.meu_avatar
+    meu_idx = online.meu_idx
+    host_id_sala = online.host_id
+    max_jogadores_sala = online.max_jogadores
+    lobby_jogadores = list(online.lobby_jogadores)
+    editando_nome_lobby = online.editando_nome
+    versao_partida_local = online.versao_partida
+    msg_rede = online.msg_rede
+    aviso_copia_ate = online.aviso_copia_ate
+    tarefa_sync = online.tarefa_sync
+
+
+def _push_online():
+    """Copia espelhos do main -> session."""
+    online.codigo_sala = codigo_sala_atual
+    online.papel = papel_jogador
+    online.meu_player_id = meu_player_id
+    online.meu_nome = meu_nome_online
+    online.meu_avatar = meu_avatar_online
+    online.meu_idx = meu_idx
+    online.host_id = host_id_sala
+    online.max_jogadores = max_jogadores_sala
+    online.lobby_jogadores = list(lobby_jogadores)
+    online.editando_nome = editando_nome_lobby
+    online.versao_partida = versao_partida_local
 
 # ----------------------------
 # Configurações da tela (1280x720 fixo para o navegador)
@@ -340,146 +383,24 @@ def carregar_assets():
         progresso += 1; yield progresso, total_assets
 
 
-# Funções de Comunicação com Firebase (Assíncronas)
-def _validar_codigo_sala(codigo):
-    return bool(codigo and ROOM_CODE_RE.fullmatch(codigo))
-
-def _sanitizar_nome(nome, fallback="Programador"):
-    limpo = "".join(ch for ch in str(nome or "") if ch.isprintable()).strip()[:18]
-    return limpo or fallback
-
-def _http_sync(url, method, data):
-    import urllib.request  # só no desktop
-    body = json.dumps(data).encode("utf-8") if data is not None else None
-    headers = {"Content-Type": "application/json"} if data is not None else {}
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        return resp.read().decode("utf-8")
-
-msg_rede = ""
+# Funções de ponte Firebase <-> loop do jogo
+msg_rede = ""  # espelho; preferir online.msg_rede
 tarefa_entrar = None
 tarefa_sync = None
-_js_pronto = False
-_req_id = 0
-
-_JS_HELPER = """
-window.__fb = window.__fb || {};
-window.__fbreq = function(id, url, method, body) {
-  var o = {method: method};
-  if (body) { o.body = body; o.headers = {'Content-Type': 'application/json'}; }
-  fetch(url, o).then(function(r){ return r.text(); })
-    .then(function(t){ window.__fb[id] = {ok: true, text: t}; })
-    .catch(function(e){ window.__fb[id] = {ok: false, text: String(e)}; });
-};
-"""
-
-async def _firebase_http(url, method="GET", data=None, timeout=8.0):
-    """Nunca fica esperando para sempre: no navegador dispara o fetch em JS e
-    consulta o resultado a cada 100 ms (sem await em promise JS), com tempo limite."""
-    global _js_pronto, _req_id
-    base = FIREBASE_URL.rstrip("/") + "/"
-    if not url.startswith(base):
-        raise ValueError("URL fora do host Firebase configurado")
-    if sys.platform == "emscripten":
-        import platform
-        window = platform.window
-        if not _js_pronto:
-            window.eval(_JS_HELPER)
-            _js_pronto = True
-        _req_id += 1
-        rid = json.dumps(f"r{_req_id}")
-        body = json.dumps(data) if data is not None else ""
-        window.eval(f"window.__fbreq({rid}, {json.dumps(url)}, {json.dumps(method)}, {json.dumps(body)});")
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            await asyncio.sleep(0.1)
-            r = str(window.eval(f"(window.__fb[{rid}] ? (window.__fb[{rid}].ok + '|' + window.__fb[{rid}].text) : '')"))
-            if r and r not in ("None", "undefined", "null"):
-                window.eval(f"delete window.__fb[{rid}];")
-                ok, _, text = r.partition("|")
-                if ok != "true":
-                    raise RuntimeError(text)
-                return json.loads(text) if text and text != "null" else None
-        raise TimeoutError("o Firebase não respondeu em %ds" % int(timeout))
-    else:
-        text = await asyncio.wait_for(asyncio.to_thread(_http_sync, url, method, data), timeout)
-        return json.loads(text) if text and text != "null" else None
-
-def _erro_firebase(resp):
-    return isinstance(resp, dict) and "error" in resp and len(resp) == 1
 
 def e_minha_vez():
-    if not codigo_sala_atual:
-        return True
-    return meu_idx is not None and meu_idx == jogo.jogador_atual
+    return fb.e_minha_vez()
 
-def _extrair_jogadores_ativos(jogadores_dict, agora=None):
-    """Jogador ativo = o 'ultimo_ping' dele mudou há menos de LOBBY_TIMEOUT_S segundos.
-    NÃO compara relógios de aparelhos diferentes (PC x celular quase nunca batem):
-    só mede, no meu relógio, quanto tempo faz que vi o valor mudar."""
-    if not isinstance(jogadores_dict, dict):
-        return []
-    agora = time.time()
-    ativos = []
-    for pid, info in jogadores_dict.items():
-        if not isinstance(info, dict):
-            continue
-        ping = info.get("ultimo_ping")
-        visto = _ping_visto.get(pid)
-        if visto is None or visto[0] != ping:
-            visto = (ping, agora)
-            _ping_visto[pid] = visto
-        if pid == meu_player_id or (agora - visto[1]) <= LOBBY_TIMEOUT_S:
-            ativos.append({
-                "player_id": pid,
-                "nome": _sanitizar_nome(info.get("nome"), f"Prog_{pid[-4:].upper()}"),
-                "avatar": int(info.get("avatar", 1)) if str(info.get("avatar", "")).isdigit() else 1,
-                "ordem": int(info.get("ordem", 0)),
-                "conectado_em": float(info.get("conectado_em") or 0),
-                "ultimo_ping": ping,
-            })
-    ativos.sort(key=lambda j: (j["ordem"], j["conectado_em"], j["player_id"]))
-    return ativos
 
-def _escolher_avatar_livre(ativos, preferido=None):
-    usados = {j["avatar"] for j in ativos if j["player_id"] != meu_player_id}
-    if preferido in (1, 2, 3, 4) and preferido not in usados:
-        return preferido
-    for av in (1, 2, 3, 4):
-        if av not in usados:
-            return av
-    return 1
+async def _firebase_http(url, method="GET", data=None, timeout=8.0):
+    """Compat: retorna só o payload (smoke_test / legado)."""
+    payload, _status, _etag = await fb.firebase_http(url, method=method, data=data, timeout=timeout)
+    return payload
 
-def _serializar_peoes():
-    return [
-        {
-            "player_id": p.get("player_id"),
-            "nome": p["nome"],
-            "personagem_id": p.get("personagem_id"),
-            "pos": p["pos"],
-            "pos_anterior": p.get("pos_anterior", 0),
-            "buff_ativo": bool(p.get("buff_ativo", False)),
-            "ignorar_proxima_negativa": bool(p.get("ignorar_proxima_negativa", False)),
-        }
-        for p in jogo.peoes
-    ]
-
-def _limpar_estado_online_local():
-    global codigo_sala_atual, papel_jogador, meu_idx, host_id_sala
-    global lobby_jogadores, editando_nome_lobby, versao_partida_local
-    global pilula_final_peao, vencedor_nome, msg_rede
+def _reset_anim_local():
     global animacao_em_andamento, peao_animando, passos_restantes, o_que_fazer_depois_anim
     global estado_anim_dado, timer_anim_dado, dado_resultado_sorteado
-    codigo_sala_atual = ""
-    papel_jogador = None
-    meu_idx = None
-    host_id_sala = ""
-    lobby_jogadores = []
-    editando_nome_lobby = False
-    versao_partida_local = 0
-    pilula_final_peao = None
-    vencedor_nome = ""
-    msg_rede = ""
+    global animacao_remota_idx, animacao_remota_destino, animacao_remota_passos, timer_animacao_remota
     animacao_em_andamento = False
     peao_animando = None
     passos_restantes = 0
@@ -487,139 +408,44 @@ def _limpar_estado_online_local():
     estado_anim_dado = "nenhum"
     timer_anim_dado = 0
     dado_resultado_sorteado = 0
+    animacao_remota_idx = None
+    animacao_remota_destino = None
+    animacao_remota_passos = 0
+    timer_animacao_remota = 0
 
-async def firebase_criar_sala(codigo):
-    global codigo_sala_atual, papel_jogador, host_id_sala, meu_avatar_online
-    global lobby_jogadores, versao_partida_local, ultimo_ping_enviado, msg_rede, max_jogadores_sala
-    if not _validar_codigo_sala(codigo):
-        msg_rede = "Código de sala inválido."
-        return False
-    agora = int(time.time())
-    codigo_sala_atual = codigo
-    papel_jogador = "host"
-    host_id_sala = meu_player_id
-    meu_avatar_online = 1
-    max_jogadores_sala = 4
-    versao_partida_local = 0
-    ultimo_ping_enviado = float(agora)
-    meu_no = {
-        "nome": _sanitizar_nome(meu_nome_online),
-        "avatar": meu_avatar_online,
-        "ordem": 0,
-        "conectado_em": agora,
-        "ultimo_ping": agora,
-    }
-    lobby_jogadores = [{"player_id": meu_player_id, **meu_no}]
-    msg_rede = "Criando sala online..."
-    dados = {
-        "criado_em": agora,
-        "host_id": meu_player_id,
-        "max_jogadores": max_jogadores_sala,
-        "estado_jogo": "lobby",
-        "versao": 0,
-        "jogadores": {meu_player_id: {**meu_no, "conectado_em": TS, "ultimo_ping": TS}},
-    }
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        resp = await _firebase_http(f"{base_url}/salas/{codigo}.json", method="PUT", data=dados)
-        if _erro_firebase(resp):
-            msg_rede = f"Firebase recusou: {resp['error']} (veja as regras do banco)"
-            return False
-        msg_rede = ""
-        return True
-    except Exception as e:
-        msg_rede = f"Falha ao criar sala online: {e}"
-        print(msg_rede)
-        return False
+def _limpar_estado_online_local():
+    fb.limpar_estado_online_local(_reset_anim_local)
+    global pilula_final_peao, vencedor_nome
+    pilula_final_peao = None
+    vencedor_nome = ""
+    _pull_online()
 
-async def firebase_entrar_sala(codigo):
-    global codigo_sala_atual, papel_jogador, host_id_sala, meu_avatar_online
-    global lobby_jogadores, versao_partida_local, ultimo_ping_enviado, msg_rede, max_jogadores_sala
-    codigo = codigo.strip().upper()
-    if not _validar_codigo_sala(codigo):
-        msg_rede = "Código inválido (use 4 a 6 letras/números)."
-        return False
-    msg_rede = "Conectando..."
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        dados = await _firebase_http(f"{base_url}/salas/{codigo}.json", method="GET")
-        if _erro_firebase(dados):
-            msg_rede = f"Firebase recusou: {dados['error']} (veja as regras do banco)"
-            return False
-        if not isinstance(dados, dict) or "estado_jogo" not in dados:
-            msg_rede = "Sala não encontrada."
-            return False
-        if dados.get("estado_jogo") != "lobby":
-            msg_rede = "Esta partida já começou!"
-            return False
-        agora = int(time.time())
-        ativos = _extrair_jogadores_ativos(dados.get("jogadores"), agora)
-        max_j = int(dados.get("max_jogadores", 4))
-        ja_na_sala = any(j["player_id"] == meu_player_id for j in ativos)
-        if not ja_na_sala and len(ativos) >= max_j:
-            msg_rede = f"Sala cheia ({max_j}/{max_j} jogadores)."
-            return False
-        avatar = _escolher_avatar_livre(ativos, meu_avatar_online)
-        ordem = max((j["ordem"] for j in ativos), default=-1) + 1
-        meu_no = {
-            "nome": _sanitizar_nome(meu_nome_online),
-            "avatar": avatar,
-            "ordem": ordem,
-            "conectado_em": agora,
-            "ultimo_ping": agora,
-        }
-        resp = await _firebase_http(f"{base_url}/salas/{codigo}/jogadores/{meu_player_id}.json", method="PUT", data={**meu_no, "conectado_em": TS, "ultimo_ping": TS})
-        if _erro_firebase(resp):
-            msg_rede = f"Firebase recusou: {resp['error']}"
-            return False
-        codigo_sala_atual = codigo
-        host_id_sala = dados.get("host_id", "")
-        papel_jogador = "host" if host_id_sala == meu_player_id else "cliente"
-        meu_avatar_online = avatar
-        max_jogadores_sala = max_j
-        versao_partida_local = int(dados.get("versao", 0))
-        ultimo_ping_enviado = float(agora)
-        ativos = [j for j in ativos if j["player_id"] != meu_player_id]
-        ativos.append({"player_id": meu_player_id, **meu_no})
-        ativos.sort(key=lambda j: (j["ordem"], j["conectado_em"], j["player_id"]))
-        lobby_jogadores = ativos
-        msg_rede = ""
-        return True
-    except Exception as e:
-        msg_rede = f"Erro de conexão: {e}"
-        print(msg_rede)
-        return False
-
-async def firebase_atualizar_perfil_lobby():
-    global ultimo_ping_enviado, msg_rede
-    if not _validar_codigo_sala(codigo_sala_atual):
+def iniciar_animacao_remota(peao_idx, destino):
+    """Espectador: anima peão remoto casa a casa até o destino (sem teleporte)."""
+    global animacao_remota_idx, animacao_remota_destino, animacao_remota_passos
+    global animacao_remota_direcao, timer_animacao_remota, animacao_em_andamento, peao_animando
+    global passos_restantes, passos_direcao, o_que_fazer_depois_anim
+    if peao_idx is None or peao_idx < 0 or peao_idx >= len(jogo.peoes):
         return
-    agora = int(time.time())
-    ultimo_ping_enviado = float(agora)
-    payload = {
-        "nome": _sanitizar_nome(meu_nome_online),
-        "avatar": meu_avatar_online,
-        "ultimo_ping": TS,
-    }
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        await _firebase_http(
-            f"{base_url}/salas/{codigo_sala_atual}/jogadores/{meu_player_id}.json",
-            method="PATCH",
-            data=payload,
-        )
-        for j in lobby_jogadores:
-            if j["player_id"] == meu_player_id:
-                j["nome"] = payload["nome"]
-                j["avatar"] = payload["avatar"]
-                j["ultimo_ping"] = agora
-        msg_rede = ""
-    except Exception as e:
-        msg_rede = f"Erro ao atualizar perfil: {e}"
+    peao = jogo.peoes[peao_idx]
+    destino = max(0, min(jogo.NUM_CASAS - 1, int(destino)))
+    if peao["pos"] == destino:
+        return
+    # Reusa o pipeline de animação local em modo remoto (sem puxar carta ao terminar)
+    animacao_em_andamento = True
+    peao_animando = peao
+    passos_restantes = abs(destino - peao["pos"])
+    passos_direcao = 1 if destino > peao["pos"] else -1
+    o_que_fazer_depois_anim = "REMOTO"
+    animacao_remota_idx = peao_idx
+    animacao_remota_destino = destino
+    animacao_remota_passos = passos_restantes
+    animacao_remota_direcao = passos_direcao
+    timer_animacao_remota = 0
 
 def _entrar_em_partida_da_sala(dados):
-    global num_jogadores, meu_idx, versao_partida_local, estado
-    global cutscene_frame_atual, cutscene_som_iniciado, cutscene_duracao_ms
+    global num_jogadores, pilula_final_peao
+    global cutscene_frame_atual, cutscene_som_iniciado, cutscene_duracao_ms, estado
     partida = dados.get("partida") if isinstance(dados, dict) else None
     if not isinstance(partida, dict) or not partida.get("peoes"):
         return False
@@ -628,8 +454,11 @@ def _entrar_em_partida_da_sala(dados):
     jogo.resetar_partida()
     jogo.criar_jogadores_online(peoes_remotos)
     jogo.jogador_atual = int(partida.get("turno", 0)) % max(1, len(jogo.peoes))
-    meu_idx = next((i for i, p in enumerate(jogo.peoes) if p.get("player_id") == meu_player_id), None)
-    versao_partida_local = int(dados.get("versao", 1))
+    online.meu_idx = next((i for i, p in enumerate(jogo.peoes) if p.get("player_id") == online.meu_player_id), None)
+    online.versao_partida = int(dados.get("versao", 1))
+    global meu_idx, versao_partida_local
+    meu_idx = online.meu_idx
+    versao_partida_local = online.versao_partida
     _parar_musica()
     if cutscene_frames:
         estado = "cutscene"
@@ -641,236 +470,114 @@ def _entrar_em_partida_da_sala(dados):
         _tocar_musica()
     return True
 
+def _on_fim(vencedor_idx):
+    global vencedor_nome, estado, fim_pagina
+    if isinstance(vencedor_idx, int) and 0 <= vencedor_idx < len(jogo.peoes):
+        vencedor_nome = jogo.peoes[vencedor_idx]["nome"]
+    estado = "fim"
+    fim_pagina = 0
+
+def _on_pilula_final(pilula):
+    global pilula_final_peao, estado
+    p_idx = pilula.get("jogador_idx")
+    if isinstance(p_idx, int) and 0 <= p_idx < len(jogo.peoes):
+        pilula_final_peao = jogo.peoes[p_idx]
+    if isinstance(pilula.get("opcoes"), dict):
+        jogo.pilula_final_destino = {int(k): v for k, v in pilula["opcoes"].items()}
+    estado = "pilula_final"
+
+def _on_falha_pilula(p_idx):
+    global msg_rede, estado
+    nome_falha = jogo.peoes[p_idx]["nome"] if isinstance(p_idx, int) and 0 <= p_idx < len(jogo.peoes) else "Um jogador"
+    if p_idx != online.meu_idx:
+        msg_rede = online.msg_rede = f"{nome_falha} escolheu a pílula errada e voltou ao Início!"
+        if falha_sound:
+            try:
+                falha_sound.play()
+            except Exception:
+                pass
+
+def _cfg_hooks():
+    fb.hooks["get_estado"] = lambda: estado
+    fb.hooks["set_estado"] = lambda s: _set_estado(s)
+    fb.hooks["on_entrar_partida"] = _entrar_em_partida_da_sala
+    fb.hooks["on_voltar_lobby"] = lambda: _set_estado("lobby")
+    fb.hooks["on_falha_pilula"] = _on_falha_pilula
+    fb.hooks["on_fim"] = _on_fim
+    fb.hooks["on_pilula_final"] = _on_pilula_final
+    fb.hooks["esta_animando_local"] = lambda: animacao_em_andamento or estado_anim_dado != "nenhum"
+    fb.hooks["iniciar_animacao_remota"] = iniciar_animacao_remota
+    fb.hooks["serializar_peoes"] = fb.serializar_peoes_padrao
+    fb.hooks["extra_reset_local"] = _reset_anim_local
+
+def _set_estado(s):
+    global estado
+    estado = s
+
+async def firebase_criar_sala(codigo):
+    _cfg_hooks()
+    _push_online()
+    ok = await fb.firebase_criar_sala(codigo)
+    _pull_online()
+    return ok
+
+async def firebase_entrar_sala(codigo):
+    _cfg_hooks()
+    _push_online()
+    ok = await fb.firebase_entrar_sala(codigo)
+    _pull_online()
+    return ok
+
+async def firebase_atualizar_perfil_lobby():
+    _push_online()
+    await fb.firebase_atualizar_perfil_lobby()
+    _pull_online()
+
 async def firebase_iniciar_partida_lobby():
-    global versao_partida_local, msg_rede
-    if not _validar_codigo_sala(codigo_sala_atual) or papel_jogador != "host":
-        return False
-    if len(lobby_jogadores) < 2:
-        msg_rede = "É preciso pelo menos 2 jogadores no lobby para iniciar!"
-        return False
-    msg_rede = "Iniciando partida..."
-    usados = set()
-    lista_inicial = []
-    for j in lobby_jogadores[:max_jogadores_sala]:
-        av = j.get("avatar", 1)
-        if av not in (1, 2, 3, 4) or av in usados:
-            av = next((a for a in (1, 2, 3, 4) if a not in usados), 1)
-        usados.add(av)
-        lista_inicial.append({
-            "player_id": j["player_id"],
-            "nome": j["nome"],
-            "personagem_id": av,
-            "pos": 0,
-            "pos_anterior": 0,
-            "buff_ativo": False,
-            "ignorar_proxima_negativa": False,
-        })
-    nova_versao = max(1, versao_partida_local + 1)
-    payload = {
-        "estado_jogo": "jogando",
-        "versao": nova_versao,
-        "num_jogadores": len(lista_inicial),
-        "partida": {
-            "turno": 0,
-            "peoes": lista_inicial,
-            "evento": None,
-            "pilula": {"ativa": False, "jogador_idx": None, "opcoes": {}, "resultado": None},
-            "vencedor_idx": None,
-        },
-    }
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        resp = await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="PATCH", data=payload)
-        if _erro_firebase(resp):
-            msg_rede = f"Erro ao iniciar: {resp['error']}"
-            return False
-        msg_rede = ""
-        _entrar_em_partida_da_sala(payload)
-        return True
-    except Exception as e:
-        msg_rede = f"Erro ao iniciar partida: {e}"
-        return False
+    _cfg_hooks()
+    _push_online()
+    ok = await fb.firebase_iniciar_partida_lobby()
+    _pull_online()
+    return ok
 
 async def firebase_sync_lobby():
-    global lobby_jogadores, host_id_sala, papel_jogador, ultimo_ping_enviado, msg_rede
-    if not _validar_codigo_sala(codigo_sala_atual):
-        return
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        agora = time.time()
-        if agora - ultimo_ping_enviado >= 4.0:
-            ultimo_ping_enviado = agora
-            await _firebase_http(
-                f"{base_url}/salas/{codigo_sala_atual}/jogadores/{meu_player_id}.json",
-                method="PATCH",
-                data={"ultimo_ping": TS},
-            )
-        dados = await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="GET")
-        if not isinstance(dados, dict):
-            return
-        ativos = _extrair_jogadores_ativos(dados.get("jogadores"), agora)
-        lobby_jogadores = ativos
-        host_remoto = dados.get("host_id", "")
-        if ativos and not any(j["player_id"] == host_remoto for j in ativos):
-            novo_host = ativos[0]["player_id"]
-            host_remoto = novo_host
-            if novo_host == meu_player_id:
-                await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="PATCH", data={"host_id": meu_player_id})
-        host_id_sala = host_remoto
-        papel_jogador = "host" if host_id_sala == meu_player_id else "cliente"
-        msg_rede = ""
-        if dados.get("estado_jogo") == "jogando" and estado == "lobby":
-            _entrar_em_partida_da_sala(dados)
-    except Exception as e:
-        msg_rede = f"Sem conexão com o lobby: {e}"
+    _cfg_hooks()
+    _push_online()
+    await fb.firebase_sync_lobby()
+    _pull_online()
 
 async def firebase_sair_sala():
-    codigo = codigo_sala_atual
-    era_host = (papel_jogador == "host")
-    restantes = [j for j in lobby_jogadores if j["player_id"] != meu_player_id]
-    _limpar_estado_online_local()
-    if not _validar_codigo_sala(codigo):
-        return
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        await _firebase_http(f"{base_url}/salas/{codigo}/jogadores/{meu_player_id}.json", method="DELETE")
-        if era_host and restantes:
-            await _firebase_http(f"{base_url}/salas/{codigo}.json", method="PATCH", data={"host_id": restantes[0]["player_id"]})
-    except Exception:
-        pass
+    _push_online()
+    await fb.firebase_sair_sala(_reset_anim_local)
+    _pull_online()
+    global pilula_final_peao, vencedor_nome
+    pilula_final_peao = None
+    vencedor_nome = ""
 
 def firebase_publicar_estado_partida(estado_jogo_override="jogando", evento=None, pilula=None, vencedor_idx=None):
-    global versao_partida_local, tarefa_sync
-    if not _validar_codigo_sala(codigo_sala_atual):
-        return
-    versao_partida_local += 1
-    payload = {
-        "estado_jogo": estado_jogo_override,
-        "versao": versao_partida_local,
-        "num_jogadores": len(jogo.peoes),
-        "partida": {
-            "turno": jogo.jogador_atual,
-            "peoes": _serializar_peoes(),
-            "evento": evento,
-            "pilula": pilula or {"ativa": False, "jogador_idx": None, "opcoes": {}, "resultado": None},
-            "vencedor_idx": vencedor_idx,
-        },
-    }
-    async def _enviar():
-        global msg_rede
-        try:
-            base_url = FIREBASE_URL.rstrip("/")
-            await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="PATCH", data=payload)
-            msg_rede = ""
-        except Exception as e:
-            msg_rede = f"Erro ao sincronizar jogada: {e}"
-    tarefa_sync = asyncio.create_task(_enviar())
+    global tarefa_sync
+    _push_online()
+    fb.firebase_publicar_estado_partida(estado_jogo_override, evento, pilula, vencedor_idx)
+    tarefa_sync = online.tarefa_sync
 
 async def firebase_voltar_ao_lobby_online():
-    global versao_partida_local, estado, msg_rede
-    if not _validar_codigo_sala(codigo_sala_atual) or papel_jogador != "host":
-        return
-    versao_partida_local += 1
-    payload = {"estado_jogo": "lobby", "versao": versao_partida_local, "partida": None}
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="PATCH", data=payload)
-        jogo.resetar_partida()
-        estado = "lobby"
-        msg_rede = ""
-    except Exception as e:
-        msg_rede = f"Erro ao retornar ao lobby: {e}"
-
-def _aplicar_snapshot_partida(dados):
-    global versao_partida_local, estado, pilula_final_peao, vencedor_nome, fim_pagina, msg_rede, meu_idx
-    estado_remoto = dados.get("estado_jogo")
-    versao_remota = int(dados.get("versao", 0))
-    if versao_remota <= versao_partida_local:
-        return
-    if estado_remoto == "lobby":
-        versao_partida_local = versao_remota
-        jogo.resetar_partida()
-        estado = "lobby"
-        return
-    partida = dados.get("partida")
-    if not isinstance(partida, dict):
-        return
-    versao_partida_local = versao_remota
-    peoes_remotos = partida.get("peoes") or []
-    if len(peoes_remotos) != len(jogo.peoes) and peoes_remotos:
-        jogo.criar_jogadores_online(peoes_remotos)
-        meu_idx = next((i for i, p in enumerate(jogo.peoes) if p.get("player_id") == meu_player_id), meu_idx)
-    else:
-        for i, p_dados in enumerate(peoes_remotos):
-            if i < len(jogo.peoes) and isinstance(p_dados, dict):
-                jogo.peoes[i]["pos"] = max(0, min(jogo.NUM_CASAS - 1, int(p_dados.get("pos", 0))))
-                jogo.peoes[i]["pos_anterior"] = int(p_dados.get("pos_anterior", 0))
-                jogo.peoes[i]["nome"] = str(p_dados.get("nome", jogo.peoes[i]["nome"]))[:18]
-                jogo.peoes[i]["personagem_id"] = p_dados.get("personagem_id")
-                jogo.peoes[i]["buff_ativo"] = bool(p_dados.get("buff_ativo", False))
-                jogo.peoes[i]["ignorar_proxima_negativa"] = bool(p_dados.get("ignorar_proxima_negativa", False))
-    if jogo.peoes:
-        jogo.jogador_atual = int(partida.get("turno", 0)) % len(jogo.peoes)
-
-    evento = partida.get("evento")
-    if isinstance(evento, dict) and evento.get("aguardando_carta"):
-        jogo.mensagem_carta = evento.get("mensagem_carta")
-        jogo.personagem_carta = evento.get("personagem_carta")
-        jogo.aguardando_carta = True
-    else:
-        jogo.mensagem_carta = None
-        jogo.personagem_carta = None
-        jogo.aguardando_carta = False
-
-    pilula = partida.get("pilula") or {}
-    vencedor_idx = partida.get("vencedor_idx")
-    if estado_remoto == "fim" or vencedor_idx is not None:
-        if isinstance(vencedor_idx, int) and 0 <= vencedor_idx < len(jogo.peoes):
-            vencedor_nome = jogo.peoes[vencedor_idx]["nome"]
-        estado = "fim"
-        fim_pagina = 0
-    elif pilula.get("ativa"):
-        p_idx = pilula.get("jogador_idx")
-        if isinstance(p_idx, int) and 0 <= p_idx < len(jogo.peoes):
-            pilula_final_peao = jogo.peoes[p_idx]
-        if isinstance(pilula.get("opcoes"), dict):
-            jogo.pilula_final_destino = {int(k): v for k, v in pilula["opcoes"].items()}
-        estado = "pilula_final"
-    else:
-        if pilula.get("resultado") == "falha":
-            p_idx = pilula.get("jogador_idx")
-            nome_falha = jogo.peoes[p_idx]["nome"] if isinstance(p_idx, int) and 0 <= p_idx < len(jogo.peoes) else "Um jogador"
-            if p_idx != meu_idx:
-                msg_rede = f"{nome_falha} escolheu a pílula errada e voltou ao Início!"
-                if falha_sound:
-                    try: falha_sound.play()
-                    except Exception: pass
-        if estado in ("pilula_final", "pilula_falha"):
-            estado = "jogo"
+    _cfg_hooks()
+    _push_online()
+    await fb.firebase_voltar_ao_lobby_online()
+    _pull_online()
 
 async def firebase_sync_partida():
-    global msg_rede
-    if not _validar_codigo_sala(codigo_sala_atual):
-        return
-    # Não sobrescreve estado local enquanto o jogador da vez está animando sua própria jogada
-    if e_minha_vez() and (animacao_em_andamento or estado_anim_dado != "nenhum"):
-        return
-    try:
-        base_url = FIREBASE_URL.rstrip("/")
-        dados = await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="GET")
-        if isinstance(dados, dict):
-            _aplicar_snapshot_partida(dados)
-        if msg_rede.startswith("Sem conexão"):
-            msg_rede = ""
-    except Exception as e:
-        msg_rede = f"Sem conexão com a sala: {e}"
+    _cfg_hooks()
+    _push_online()
+    await fb.firebase_sync_partida()
+    _pull_online()
 
 def copiar_codigo_sala(codigo):
     global aviso_copia_ate
     if sys.platform == "emscripten":
         try:
             import platform
-            platform.window.eval(f"navigator.clipboard && navigator.clipboard.writeText({json.dumps(codigo)});")
+            platform.window.eval(f"navigator.clipboard && navigator.clipboard.writeText({__import__('json').dumps(codigo)});")
         except Exception:
             pass
     else:
@@ -879,7 +586,8 @@ def copiar_codigo_sala(codigo):
             pygame.scrap.put(pygame.SCRAP_TEXT, codigo.encode("utf-8"))
         except Exception:
             pass
-    aviso_copia_ate = pygame.time.get_ticks() + 2000
+    online.aviso_copia_ate = pygame.time.get_ticks() + 2000
+    aviso_copia_ate = online.aviso_copia_ate
 
 
 # Telas de Desenho
@@ -927,159 +635,39 @@ def desenhar_menu(rain_effect):
 
 def desenhar_salas_menu(rain_effect):
     global rects_botoes_salas
-    rects_botoes_salas = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Salas Online - Multiplayer", LARGURA//2, ALTURA * 0.2, VERDE_MATRIX, True, fonte_titulo)
-    btn_w, btn_h = 350, 60
-    btn_x = LARGURA // 2 - btn_w // 2
-    y_start = ALTURA * 0.4
-    desenhar_botao(TELA, "Criar Sala", btn_x, y_start, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
-    rects_botoes_salas["criar"] = pygame.Rect(btn_x, y_start, btn_w, btn_h)
-    desenhar_botao(TELA, "Entrar em Sala", btn_x, y_start + btn_h + 20, btn_w, btn_h, (10,30,60), (20,60,120), fonte_botao)
-    rects_botoes_salas["entrar"] = pygame.Rect(btn_x, y_start + btn_h + 20, btn_w, btn_h)
-    desenhar_botao(TELA, "Voltar", btn_x, y_start + 2 * (btn_h + 20), btn_w, btn_h, (40,10,10), (80,20,20), fonte_botao)
-    rects_botoes_salas["voltar"] = pygame.Rect(btn_x, y_start + 2 * (btn_h + 20), btn_w, btn_h)
+    rects_botoes_salas = lobby_ui.desenhar_salas_menu(TELA, rain_effect, LARGURA, ALTURA, fonte_titulo, fonte_botao)
 
 def desenhar_entrar_sala(rain_effect):
-    global rects_botoes_entrar, input_codigo_sala
-    rects_botoes_entrar = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Digite o Código da Sala", LARGURA//2, ALTURA * 0.2, VERDE_MATRIX, True, fonte_titulo)
-    
-    campo_w, campo_h = 350, 60
-    campo_x = LARGURA // 2 - campo_w // 2
-    campo_y = ALTURA * 0.4
-    pygame.draw.rect(TELA, (5,25,5), (campo_x, campo_y, campo_w, campo_h), border_radius=8)
-    pygame.draw.rect(TELA, VERDE_MATRIX, (campo_x, campo_y, campo_w, campo_h), 2, border_radius=8)
-    rects_botoes_entrar["campo"] = pygame.Rect(campo_x, campo_y, campo_w, campo_h)
-    desenhar_texto(TELA, input_codigo_sala + "_", campo_x + 20, campo_y + campo_h//2 - 12, VERDE_MATRIX, False, fonte_mono)
-
-    btn_w, btn_h = 280, 60
-    btn_y = campo_y + campo_h + 30
-    desenhar_botao(TELA, "Conectar à Sala", LARGURA//2 - btn_w//2, btn_y, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
-    rects_botoes_entrar["conectar"] = pygame.Rect(LARGURA//2 - btn_w//2, btn_y, btn_w, btn_h)
-    desenhar_botao(TELA, "Voltar", LARGURA//2 - btn_w//2, btn_y + btn_h + 15, btn_w, btn_h, (40,10,10), (80,20,20), fonte_botao)
-    rects_botoes_entrar["voltar"] = pygame.Rect(LARGURA//2 - btn_w//2, btn_y + btn_h + 15, btn_w, btn_h)
+    global rects_botoes_entrar
+    rects_botoes_entrar = lobby_ui.desenhar_entrar_sala(
+        TELA, rain_effect, LARGURA, ALTURA, input_codigo_sala, fonte_titulo, fonte_botao, fonte_mono
+    )
 
 def desenhar_lobby(rain_effect, cursor_on):
     global rects_botoes_lobby
-    rects_botoes_lobby = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-
-    # Cabeçalho + Código da sala
-    desenhar_texto(TELA, "LOBBY DA MATRIX", LARGURA // 2, 42, VERDE_MATRIX, True, fonte_titulo)
-
-    box_cod = pygame.Rect(LARGURA // 2 - 220, 82, 290, 50)
-    pygame.draw.rect(TELA, (8, 30, 8), box_cod, border_radius=8)
-    pygame.draw.rect(TELA, AMARELO, box_cod, 2, border_radius=8)
-    desenhar_texto(TELA, f"CÓDIGO: {codigo_sala_atual}", box_cod.centerx, box_cod.centery, AMARELO, True, fonte_botao)
-
-    btn_copiar = pygame.Rect(box_cod.right + 12, 82, 145, 50)
-    txt_copiar = "Copiado!" if pygame.time.get_ticks() < aviso_copia_ate else "Copiar"
-    desenhar_botao(TELA, txt_copiar, btn_copiar.x, btn_copiar.y, btn_copiar.w, btn_copiar.h, (15, 45, 70), (25, 80, 130), fonte)
-    rects_botoes_lobby["copiar"] = btn_copiar
-
-    # 4 slots de jogadores (estilo Among Us)
-    card_w, card_h, gap = 255, 195, 24
-    total_w = 4 * card_w + 3 * gap
-    start_x = (LARGURA - total_w) // 2
-    cards_y = 155
-
-    for idx in range(max_jogadores_sala):
-        cx = start_x + idx * (card_w + gap)
-        rect_card = pygame.Rect(cx, cards_y, card_w, card_h)
-        if idx < len(lobby_jogadores):
-            jog = lobby_jogadores[idx]
-            eh_eu = (jog["player_id"] == meu_player_id)
-            eh_host = (jog["player_id"] == host_id_sala)
-            cor_borda = AMARELO if eh_host else (VERDE_MATRIX if eh_eu else (0, 140, 60))
-            pygame.draw.rect(TELA, (8, 28, 12), rect_card, border_radius=10)
-            pygame.draw.rect(TELA, cor_borda, rect_card, 3, border_radius=10)
-
-            av_id = jog.get("avatar", 1)
-            if av_id in selecao_sprites:
-                av_img = pygame.transform.scale(selecao_sprites[av_id], (96, 96))
-                TELA.blit(av_img, av_img.get_rect(center=(rect_card.centerx, rect_card.top + 68)))
-
-            desenhar_texto(TELA, jog["nome"][:16], rect_card.centerx, rect_card.top + 135, BRANCO, True, fonte)
-            tags = []
-            if eh_host: tags.append("HOST")
-            if eh_eu: tags.append("VOCÊ")
-            tag_txt = " | ".join(tags) if tags else "CONECTADO"
-            tag_cor = AMARELO if eh_host else VERDE_MATRIX
-            desenhar_texto(TELA, f"[{tag_txt}]", rect_card.centerx, rect_card.top + 168, tag_cor, True, fonte_mono)
-        else:
-            pygame.draw.rect(TELA, (12, 16, 12), rect_card, border_radius=10)
-            pygame.draw.rect(TELA, (45, 70, 45), rect_card, 2, border_radius=10)
-            desenhar_texto(TELA, f"Vaga {idx + 1}", rect_card.centerx, rect_card.top + 72, CINZA, True, fonte_botao)
-            desenhar_texto(TELA, "Aguardando jogador...", rect_card.centerx, rect_card.top + 115, (100, 120, 100), True, fonte_mono)
-
-    # Painel de personalização individual (seu nome + seu avatar)
-    painel_y = 375
-    painel = pygame.Rect(start_x, painel_y, total_w, 130)
-    pygame.draw.rect(TELA, (6, 20, 8), painel, border_radius=10)
-    pygame.draw.rect(TELA, (0, 110, 40), painel, 2, border_radius=10)
-
-    desenhar_texto(TELA, "Seu Nome (clique para editar):", painel.left + 25, painel.top + 18, VERDE_MATRIX, False, fonte_mono)
-    rect_nome = pygame.Rect(painel.left + 25, painel.top + 50, 360, 52)
-    pygame.draw.rect(TELA, (5, 30, 5), rect_nome, border_radius=8)
-    pygame.draw.rect(TELA, AMARELO if editando_nome_lobby else VERDE_MATRIX, rect_nome, 2, border_radius=8)
-    txt_nome = meu_nome_online + ("_" if editando_nome_lobby and cursor_on else "")
-    desenhar_texto(TELA, txt_nome, rect_nome.left + 14, rect_nome.centery - 12, BRANCO, False, fonte_mono)
-    rects_botoes_lobby["nome"] = rect_nome
-
-    desenhar_texto(TELA, "Escolha seu Avatar:", painel.left + 440, painel.top + 18, VERDE_MATRIX, False, fonte_mono)
-    avatares_outros = {j["avatar"] for j in lobby_jogadores if j["player_id"] != meu_player_id}
-    for av_id in range(1, 5):
-        ax = painel.left + 440 + (av_id - 1) * 95
-        ay = painel.top + 44
-        rect_av = pygame.Rect(ax, ay, 72, 72)
-        rects_botoes_lobby[f"avatar_{av_id}"] = rect_av
-        pygame.draw.rect(TELA, (10, 26, 10), rect_av, border_radius=8)
-        if av_id in selecao_sprites:
-            mini = pygame.transform.scale(selecao_sprites[av_id], (62, 62))
-            TELA.blit(mini, mini.get_rect(center=rect_av.center))
-        if av_id in avatares_outros:
-            ov = pygame.Surface(rect_av.size, pygame.SRCALPHA)
-            ov.fill((30, 30, 30, 185))
-            TELA.blit(ov, rect_av)
-            desenhar_texto(TELA, "Uso", rect_av.centerx, rect_av.centery, CINZA, True, fonte_peao_nome)
-        elif av_id == meu_avatar_online:
-            pygame.draw.rect(TELA, VERDE_MATRIX, rect_av, 3, border_radius=8)
-        else:
-            pygame.draw.rect(TELA, (0, 80, 30), rect_av, 2, border_radius=8)
-
-    # Rodapé: status + Iniciar (só Host com >= 2 jogadores) + Sair
-    qtd_atual = len(lobby_jogadores)
-    cor_qtd = VERDE_MATRIX if qtd_atual >= 2 else AMARELO
-    desenhar_texto(
+    rects_botoes_lobby = lobby_ui.desenhar_lobby(
         TELA,
-        f"Jogadores conectados: {qtd_atual}/{max_jogadores_sala}  (mínimo 2 para iniciar)",
-        LARGURA // 2, 540, cor_qtd, True, fonte,
+        rain_effect,
+        cursor_on,
+        largura=LARGURA,
+        altura=ALTURA,
+        codigo_sala=codigo_sala_atual,
+        lobby_jogadores=lobby_jogadores,
+        meu_player_id=meu_player_id,
+        host_id=host_id_sala,
+        max_jogadores=max_jogadores_sala,
+        meu_nome=meu_nome_online,
+        meu_avatar=meu_avatar_online,
+        editando_nome=editando_nome_lobby,
+        papel=papel_jogador,
+        aviso_copia_ate=aviso_copia_ate,
+        selecao_sprites=selecao_sprites,
+        fonte_titulo=fonte_titulo,
+        fonte_botao=fonte_botao,
+        fonte=fonte,
+        fonte_mono=fonte_mono,
+        fonte_peao_nome=fonte_peao_nome,
     )
-
-    btn_y = 575
-    btn_sair = pygame.Rect(start_x, btn_y, 240, 60)
-    desenhar_botao(TELA, "Sair da Sala", btn_sair.x, btn_sair.y, btn_sair.w, btn_sair.h, (55, 12, 12), (105, 22, 22), fonte_botao)
-    rects_botoes_lobby["sair"] = btn_sair
-
-    if papel_jogador == "host":
-        btn_iniciar = pygame.Rect(painel.right - 390, btn_y, 390, 60)
-        if qtd_atual >= 2:
-            desenhar_botao(TELA, "INICIAR PARTIDA", btn_iniciar.x, btn_iniciar.y, btn_iniciar.w, btn_iniciar.h, (10, 75, 20), (20, 130, 35), fonte_botao)
-            rects_botoes_lobby["iniciar"] = btn_iniciar
-        else:
-            pygame.draw.rect(TELA, (35, 35, 35), btn_iniciar, border_radius=8)
-            pygame.draw.rect(TELA, (90, 90, 90), btn_iniciar, 2, border_radius=8)
-            desenhar_texto(TELA, "Aguardando 2º jogador...", btn_iniciar.centerx, btn_iniciar.centery, CINZA, True, fonte_botao)
-    else:
-        banner = pygame.Rect(painel.right - 450, btn_y, 450, 60)
-        pygame.draw.rect(TELA, (10, 25, 40), banner, border_radius=8)
-        pygame.draw.rect(TELA, (40, 120, 200), banner, 2, border_radius=8)
-        desenhar_texto(TELA, "Aguardando o Host iniciar...", banner.centerx, banner.centery, BRANCO, True, fonte_botao)
 
 def desenhar_opcoes(rain_effect, VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, estado_anterior_opcoes):
     global rects_botoes_opcoes
@@ -1604,7 +1192,7 @@ async def main():
                             if sys.platform == "emscripten":
                                 txt = pedir_texto_web("Seu nome no Lobby", meu_nome_online)
                                 if txt:
-                                    meu_nome_online = _sanitizar_nome(txt, meu_nome_online)
+                                    meu_nome_online = fb.sanitizar_nome(txt, meu_nome_online)
                                     asyncio.create_task(firebase_atualizar_perfil_lobby())
                             else:
                                 editando_nome_lobby = True
@@ -1619,7 +1207,7 @@ async def main():
                         else:
                             if editando_nome_lobby:
                                 editando_nome_lobby = False
-                                meu_nome_online = _sanitizar_nome(meu_nome_online)
+                                meu_nome_online = fb.sanitizar_nome(meu_nome_online)
                                 asyncio.create_task(firebase_atualizar_perfil_lobby())
                             avatares_outros = {j["avatar"] for j in lobby_jogadores if j["player_id"] != meu_player_id}
                             for av_id in range(1, 5):
@@ -1770,7 +1358,7 @@ async def main():
                                 meu_nome_online = meu_nome_online[:-1]
                             elif evento.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
                                 editando_nome_lobby = False
-                                meu_nome_online = _sanitizar_nome(meu_nome_online)
+                                meu_nome_online = fb.sanitizar_nome(meu_nome_online)
                                 asyncio.create_task(firebase_atualizar_perfil_lobby())
                             else:
                                 ch = evento.unicode
@@ -1905,6 +1493,15 @@ async def main():
                         if passos > 0:
                             animacao_em_andamento = True; peao_animando = jogador
                             passos_restantes = passos; passos_direcao = 1; o_que_fazer_depois_anim = "PUXAR_CARTA"
+                            if codigo_sala_atual:
+                                firebase_publicar_estado_partida(
+                                    evento={
+                                        "tipo": "movimento",
+                                        "peao_idx": jogo.jogador_atual,
+                                        "destino": destino,
+                                        "dado": jogador.get("dado"),
+                                    }
+                                )
                         else:
                             pilula_final_peao = jogador; estado = PILULA_FINAL; jogo.sortear_pilulas_final()
                             if codigo_sala_atual:
@@ -1912,7 +1509,7 @@ async def main():
                                     pilula={"ativa": True, "jogador_idx": jogo.jogador_atual, "opcoes": {str(k): v for k, v in jogo.pilula_final_destino.items()}, "resultado": None}
                                 )
 
-                # 7. Animação de Movimento dos Peões
+                # 7. Animação de Movimento dos Peões (local ou remota para espectadores)
                 if animacao_em_andamento:
                     timer_animacao += delta_time 
                     if timer_animacao > TEMPO_PASSO: 
@@ -1923,7 +1520,10 @@ async def main():
                         if passos_restantes == 0:
                             animacao_em_andamento = False
                             peao_animando["pos"] = max(0, min(jogo.NUM_CASAS - 1, peao_animando["pos"]))
-                            if o_que_fazer_depois_anim == "PUXAR_CARTA":
+                            if o_que_fazer_depois_anim == "REMOTO":
+                                if animacao_remota_destino is not None:
+                                    peao_animando["pos"] = animacao_remota_destino
+                            elif o_que_fazer_depois_anim == "PUXAR_CARTA":
                                 if jogo.is_escolha_pilula_final(peao_animando["pos"]):
                                     pilula_final_peao = peao_animando; estado = PILULA_FINAL; jogo.sortear_pilulas_final()
                                     if codigo_sala_atual:
