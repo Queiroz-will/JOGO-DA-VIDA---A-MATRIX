@@ -1077,6 +1077,10 @@ async def main():
             desenhar_tela_loading(progresso_atual, total_assets, loading_rain_effect)
             await asyncio.sleep(0) # Essencial para o Pygbag
 
+        # Re-semeia RNG + player_id com crypto do navegador (WASM começa determinístico)
+        fb.garantir_identidade_unica(forcar=True)
+        _pull_online()
+
         pygame.display.set_caption("Jogo da Vida - A Matrix") 
         jogo.criar_tabuleiro(LARGURA, ALTURA) 
         jogo.criar_jogadores(num_jogadores=2) 
@@ -1158,7 +1162,7 @@ async def main():
                         if "criar" in rects_botoes_salas and rects_botoes_salas["criar"].collidepoint(mouse_pos):
                             if click_sound: click_sound.play()
                             _limpar_estado_online_local()
-                            codigo_aleatorio = "".join(random.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=4))
+                            codigo_aleatorio = fb.gerar_codigo_sala(4)
                             tarefa_sync = asyncio.create_task(firebase_criar_sala(codigo_aleatorio))
                             ultimo_sync_firebase = tempo_atual
                             estado = LOBBY

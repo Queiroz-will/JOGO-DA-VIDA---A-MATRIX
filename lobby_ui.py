@@ -177,10 +177,20 @@ def desenhar_lobby(
         tela,
         f"Jogadores conectados: {qtd_atual}/{max_jogadores}  (mínimo 2 para iniciar)",
         largura // 2,
-        540,
+        530,
         cor_qtd,
         True,
         fonte,
+    )
+    # Rodapé de diagnóstico: confirma que cada aparelho tem ID distinto
+    desenhar_texto(
+        tela,
+        f"seu id: {meu_player_id}  |  jogadores na sala: {', '.join(j['player_id'][-4:] for j in lobby_jogadores) or '-'}",
+        largura // 2,
+        552,
+        (90, 120, 90),
+        True,
+        fonte_mono,
     )
 
     btn_y = 575

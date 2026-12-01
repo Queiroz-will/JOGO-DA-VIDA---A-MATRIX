@@ -23,17 +23,96 @@ ROOM_CODE_RE = re.compile(r"^[A-Z0-9]{4,6}$")
 LOBBY_TIMEOUT_S = 25
 SALA_TTL_S = 4 * 3600
 TS = {".sv": "timestamp"}
+_PLAYER_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_ROOM_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 Hooks = dict[str, Optional[Callable[..., Any]]]
+
+
+def _bytes_entropicos(n: int) -> bytes:
+    """Entropia forte: secrets/os.urandom no desktop; crypto.getRandomValues no Pygbag/WASM."""
+    n = max(1, int(n))
+    try:
+        import secrets
+
+        return secrets.token_bytes(n)
+    except Exception:
+        pass
+    try:
+        return os.urandom(n)
+    except Exception:
+        pass
+    if sys.platform == "emscripten":
+        try:
+            import platform
+
+            raw = str(
+                platform.window.eval(
+                    "(function(n){var a=new Uint8Array(n);crypto.getRandomValues(a);"
+                    "return Array.prototype.join.call(a,',');})(%d)" % n
+                )
+            )
+            parts = [p for p in raw.split(",") if p != ""]
+            if len(parts) >= n:
+                return bytes(int(p) & 0xFF for p in parts[:n])
+        except Exception:
+            pass
+    # Último recurso: mistura relógio (nunca usar só random do WASM sem seed)
+    acc = bytearray()
+    t = time.time_ns() if hasattr(time, "time_ns") else int(time.time() * 1e9)
+    while len(acc) < n:
+        t = (t * 6364136223846793005 + 1) & ((1 << 64) - 1)
+        acc.extend(int(t).to_bytes(8, "little"))
+    return bytes(acc[:n])
+
+
+def inicializar_rng() -> None:
+    """Re-semeia random do Python — no Pygbag o seed padrão é determinístico entre abas/devices."""
+    blob = bytearray(_bytes_entropicos(32))
+    if hasattr(time, "time_ns"):
+        blob.extend(time.time_ns().to_bytes(8, "little"))
+    else:
+        blob.extend(int(time.time() * 1e9).to_bytes(8, "little"))
+    blob.extend(os.getpid().to_bytes(4, "little", signed=False) if hasattr(os, "getpid") else b"\0\0\0\0")
+    if sys.platform == "emscripten":
+        try:
+            import platform
+
+            perf = float(platform.window.eval("performance.now()"))
+            blob.extend(int(perf * 1000).to_bytes(8, "little", signed=False))
+            href = str(platform.window.eval("location.href || ''"))
+            blob.extend(href.encode("utf-8", errors="ignore")[:64])
+        except Exception:
+            pass
+    random.seed(int.from_bytes(bytes(blob), "little") ^ time.time_ns() if hasattr(time, "time_ns") else int.from_bytes(bytes(blob), "little"))
+
+
+def gerar_player_id() -> str:
+    """ID único por sessão/dispositivo — NÃO usa random.choices (quebrado no WASM sem seed)."""
+    raw = _bytes_entropicos(8)
+    return "p_" + "".join(_PLAYER_ALPHABET[b % len(_PLAYER_ALPHABET)] for b in raw)
+
+
+def gerar_codigo_sala(tamanho: int = 4) -> str:
+    raw = _bytes_entropicos(tamanho)
+    return "".join(_ROOM_ALPHABET[b % len(_ROOM_ALPHABET)] for b in raw)
+
+
+def garantir_identidade_unica(forcar: bool = False) -> str:
+    """Garante player_id criptográfico e RNG re-semeado (chamar no boot e antes de criar/entrar sala)."""
+    inicializar_rng()
+    if forcar or not session.meu_player_id or not re.fullmatch(r"p_[a-z0-9]{8}", session.meu_player_id):
+        session.meu_player_id = gerar_player_id()
+        if not session.meu_nome or session.meu_nome.startswith("Prog_"):
+            session.meu_nome = f"Prog_{session.meu_player_id[-4:].upper()}"
+    return session.meu_player_id
 
 
 @dataclass
 class OnlineSession:
     codigo_sala: str = ""
     papel: Optional[str] = None
-    meu_player_id: str = field(
-        default_factory=lambda: "p_" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8))
-    )
+    meu_player_id: str = ""
     meu_nome: str = ""
     meu_avatar: int = 1
     meu_idx: Optional[int] = None
@@ -56,6 +135,8 @@ class OnlineSession:
 
 
 session = OnlineSession()
+inicializar_rng()
+session.meu_player_id = gerar_player_id()
 session.meu_nome = f"Prog_{session.meu_player_id[-4:].upper()}"
 
 hooks: Hooks = {
@@ -388,6 +469,7 @@ async def limpar_sala_se_orfa(codigo: str, dados: Optional[dict] = None) -> bool
 
 
 async def firebase_criar_sala(codigo: str) -> bool:
+    garantir_identidade_unica()
     await garantir_auth_anonima()
     if not validar_codigo_sala(codigo):
         session.msg_rede = "Código de sala inválido."
@@ -446,6 +528,7 @@ async def firebase_criar_sala(codigo: str) -> bool:
 
 
 async def firebase_entrar_sala(codigo: str) -> bool:
+    garantir_identidade_unica()
     await garantir_auth_anonima()
     codigo = codigo.strip().upper()
     if not validar_codigo_sala(codigo):

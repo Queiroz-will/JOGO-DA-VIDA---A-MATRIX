@@ -2,8 +2,9 @@
 
 ## Como Funciona o Lobby (Estilo Among Us)
 
-1. **Criar Sala (Host)**: gera um código de 4 caracteres alfanuméricos, cria `/salas/{codigo}` com `estado_jogo: "lobby"` e leva o Host direto para a tela de **Lobby**.
+1. **Criar Sala (Host)**: gera um código de 4 caracteres com entropia forte (`secrets` / `crypto.getRandomValues` no navegador), cria `/salas/{codigo}` com `estado_jogo: "lobby"` e leva o Host direto para a tela de **Lobby**.
 2. **Entrar em Sala (Cliente)**: valida o formato do código (`^[A-Z0-9]{4,6}$`), verifica se a sala existe, se ainda está em `"lobby"` e se há vaga (máximo 4 jogadores). Se aprovado, grava seu perfil em `/salas/{codigo}/jogadores/{meu_player_id}` e entra no **Lobby**.
+3. **Identidade por aparelho**: `meu_player_id` (`p_` + 8 chars) é gerado com entropia criptográfica e o `random` do Python é re-semeado no boot. No Pygbag/WASM o seed padrão é determinístico — sem essa correção, PC e celular podiam gerar o **mesmo** id e um sobrescrevia o outro no Firebase.
 3. **Personalização no Lobby**:
    - Cada jogador edita apenas o **próprio nome** e escolhe o **próprio avatar** (`1..4`).
    - Avatares escolhidos por outros jogadores ficam bloqueados em tempo real.

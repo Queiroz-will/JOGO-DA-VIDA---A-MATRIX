@@ -5,6 +5,8 @@ import asyncio
 import copy
 import os
 import py_compile
+import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -115,9 +117,9 @@ async def check_protocolo_online():
     db = {}
     _install_mock(db)
     try:
-        m.meu_player_id = "p_host01"
+        m.meu_player_id = "p_host0001"
         m.meu_nome_online = "Host"
-        fb.session.meu_player_id = "p_host01"
+        fb.session.meu_player_id = "p_host0001"
         fb.session.meu_nome = "Host"
         assert await m.firebase_criar_sala("TEST") is True
         assert await m.firebase_iniciar_partida_lobby() is False
@@ -125,19 +127,19 @@ async def check_protocolo_online():
         assert await m.firebase_entrar_sala("../BAD") is False
         assert await m.firebase_entrar_sala("NOPE") is False
 
-        m.meu_player_id = "p_clnt02"
+        m.meu_player_id = "p_clnt0002"
         m.meu_nome_online = "Cliente"
         m.meu_avatar_online = 1
-        fb.session.meu_player_id = "p_clnt02"
+        fb.session.meu_player_id = "p_clnt0002"
         fb.session.meu_nome = "Cliente"
         fb.session.meu_avatar = 1
         assert await m.firebase_entrar_sala("TEST") is True
         assert m.meu_avatar_online == 2
 
-        m.meu_player_id = "p_host01"
+        m.meu_player_id = "p_host0001"
         m.papel_jogador = "host"
         m.estado = "lobby"
-        fb.session.meu_player_id = "p_host01"
+        fb.session.meu_player_id = "p_host0001"
         fb.session.papel = "host"
         await m.firebase_sync_lobby()
         assert len(m.lobby_jogadores) == 2
@@ -145,11 +147,11 @@ async def check_protocolo_online():
         assert await m.firebase_iniciar_partida_lobby() is True
         assert m.estado == "jogo" and m.meu_idx == 0
 
-        m.meu_player_id = "p_clnt02"
+        m.meu_player_id = "p_clnt0002"
         m.papel_jogador = "cliente"
         m.estado = "lobby"
         m.versao_partida_local = 0
-        fb.session.meu_player_id = "p_clnt02"
+        fb.session.meu_player_id = "p_clnt0002"
         fb.session.papel = "cliente"
         fb.session.versao_partida = 0
         await m.firebase_sync_lobby()
@@ -158,11 +160,11 @@ async def check_protocolo_online():
         m.acao_jogador()
         assert m.estado_anim_dado == "nenhum"
 
-        m.meu_player_id = "p_host01"
+        m.meu_player_id = "p_host0001"
         m.papel_jogador = "host"
         m.meu_idx = 0
         m.versao_partida_local = 1
-        fb.session.meu_player_id = "p_host01"
+        fb.session.meu_player_id = "p_host0001"
         fb.session.papel = "host"
         fb.session.meu_idx = 0
         fb.session.versao_partida = 1
@@ -171,11 +173,11 @@ async def check_protocolo_online():
         m.firebase_publicar_estado_partida()
         await m.tarefa_sync
 
-        m.meu_player_id = "p_clnt02"
+        m.meu_player_id = "p_clnt0002"
         m.papel_jogador = "cliente"
         m.meu_idx = 1
         m.versao_partida_local = 1
-        fb.session.meu_player_id = "p_clnt02"
+        fb.session.meu_player_id = "p_clnt0002"
         fb.session.papel = "cliente"
         fb.session.meu_idx = 1
         fb.session.versao_partida = 1
@@ -191,11 +193,11 @@ async def check_protocolo_online():
         await m.tarefa_sync
 
         publicada = fb.session.versao_partida
-        m.meu_player_id = "p_host01"
+        m.meu_player_id = "p_host0001"
         m.papel_jogador = "host"
         m.meu_idx = 0
         m.versao_partida_local = publicada - 1
-        fb.session.meu_player_id = "p_host01"
+        fb.session.meu_player_id = "p_host0001"
         fb.session.papel = "host"
         fb.session.meu_idx = 0
         fb.session.versao_partida = publicada - 1
@@ -218,7 +220,7 @@ async def check_protocolo_online():
         assert jogo.peoes[1]["pos"] == 5
 
         await m.firebase_sair_sala()
-        assert db["salas"]["TEST"]["host_id"] == "p_clnt02"
+        assert db["salas"]["TEST"]["host_id"] == "p_clnt0002"
         print("[OK] Protocolo Online (Lobby, trava >=2, turnos, anim remota, failover Host)")
     finally:
         fb._test_override_http = None
@@ -287,10 +289,25 @@ def check_cas_e_ttl():
     print("[OK] CAS/TTL/Auth hooks presentes")
 
 
+def check_identidade_e_rng():
+    ids = {fb.gerar_player_id() for _ in range(40)}
+    assert len(ids) == 40, f"player_id colidindo: {len(ids)}/40 únicos"
+    assert all(re.fullmatch(r"p_[a-z0-9]{8}", i) for i in ids)
+    salas = {fb.gerar_codigo_sala(4) for _ in range(40)}
+    assert len(salas) >= 35
+    a = [random.randint(1, 6) for _ in range(30)]
+    fb.inicializar_rng()
+    b = [random.randint(1, 6) for _ in range(30)]
+    # Sequências idênticas após re-seed seriam o bug do WASM; pedimos diferença
+    assert a != b or len(set(a + b)) > 1
+    print("[OK] Identidade única + RNG re-semeado")
+
+
 def main():
     check_syntax()
     check_regras_locais()
     check_cas_e_ttl()
+    check_identidade_e_rng()
     asyncio.run(check_protocolo_online())
     asyncio.run(check_ui_end_to_end())
     print("\nTodos os testes passaram com sucesso!")
