@@ -710,6 +710,13 @@ def desenhar_qtd_jogadores(rain_effect):
     rects_botoes_qtd = {}
     ui_shell.fundo_shell(TELA, rain_effect)
     card = pygame.Rect(int(LARGURA * 0.16), int(ALTURA * 0.16), int(LARGURA * 0.68), int(ALTURA * 0.62))
+    ui_shell.desenhar_colunas(
+        TELA, card,
+        "ESCALA",
+        ("> dupla  ·  2 telas", "> trio  ·  3 turnos", "> esquadra  ·  4", "> a ordem é fixa", "> o primeiro começa"),
+        "TECLAS",
+        ("> 1  usa  A", "> 2  usa  G", "> 3  usa  J", "> 4  usa  L", "> ou o botão na tela"),
+    )
     ui_shell.desenhar_glass(TELA, card, radius=18)
     ui_shell.desenhar_titulo_neon(TELA, "PROGRAMADORES", LARGURA // 2, card.top + 58, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     desenhar_texto(TELA, "Quantos despertam nesta sessão?", LARGURA // 2, card.top + 112, ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
@@ -728,12 +735,21 @@ def desenhar_qtd_jogadores(rain_effect):
         desenhar_texto(TELA, str(i), rect.centerx, rect.centery - 16, BRANCO, True, fonte_titulo)
         desenhar_texto(TELA, legendas[i], rect.centerx, rect.bottom - 36, ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
         rects_botoes_qtd[i] = rect
+    ui_shell.desenhar_rodape(TELA, "a sessão abre os nomes em seguida", LARGURA // 2, card.bottom - 28)
+    ui_shell.desenhar_rodape(TELA, "ninguém joga sozinho", LARGURA // 2, card.bottom - 10)
 
 def desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on):
     global rects_botoes_nome
     rects_botoes_nome = {}
     ui_shell.fundo_shell(TELA, rain_effect)
     card = pygame.Rect(int(LARGURA * 0.22), int(ALTURA * 0.10), int(LARGURA * 0.56), int(ALTURA * 0.78))
+    ui_shell.desenhar_colunas(
+        TELA, card,
+        "IDENTIDADE",
+        ("> um nome por operador", "> a tecla fica ao lado", "> no celular, toque o campo", "> vazio usa o padrão", "> o cursor pisca no foco"),
+        "ORDEM",
+        ("> o 1 abre a fuga", "> os outros esperam", "> confirmar trava a lista", "> dá para repetir nome", "> o avatar vem depois"),
+    )
     ui_shell.desenhar_glass(TELA, card, radius=18)
     ui_shell.desenhar_titulo_neon(TELA, "IDENTIFIQUEM-SE", LARGURA // 2, card.top + 52, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     teclas_legenda = ["A", "G", "J", "L"]
@@ -753,6 +769,7 @@ def desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on):
     rects_botoes_nome["confirmar"] = ui_shell.desenhar_botao_neon(
         TELA, "CONFIRMAR", LARGURA // 2 - btn_w // 2, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
     )
+    ui_shell.desenhar_rodape(TELA, "enter confirma   ·   cada um com a sua tecla", LARGURA // 2, card.bottom - 22)
 
 def desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_escolhidos):
     global rects_botoes_selecao
@@ -829,9 +846,63 @@ def desenhar_regras():
         TELA, "INICIAR FUGA", btn_x, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
     )
 
+_fonte_micro = None
+_FALAS_TELA = (
+    "sinal da hardline estável",
+    "agentes fora deste setor",
+    "pacote de dados íntegro",
+    "rota 64 ainda aberta",
+    "operador na escuta",
+    "glitch contido no setor",
+    "nenhum sentinela no perímetro",
+    "uplink com Zion oscilando",
+)
+
+def _fonte_miuda():
+    global _fonte_micro
+    if _fonte_micro is None:
+        _fonte_micro = pygame.font.SysFont("consolas", 12)
+    return _fonte_micro
+
+def _caixa_tabuleiro():
+    if not jogo.CASAS:
+        return pygame.Rect(300, 24, 680, 660)
+    xs = [c[0] for c in jogo.CASAS]
+    ys = [c[1] for c in jogo.CASAS]
+    x0, y0 = min(xs), min(ys)
+    return pygame.Rect(x0, y0, max(xs) + jogo.CASA_TAM - x0, max(ys) + jogo.CASA_TAM - y0)
+
+def _coluna_da_casa(idx):
+    fila, coluna = divmod(idx, 8)
+    if fila % 2 == 1:
+        coluna = 7 - coluna
+    return fila, coluna
+
+def desenhar_moldura_tabuleiro():
+    if not jogo.CASAS:
+        return
+    agora = pygame.time.get_ticks()
+    caixa = _caixa_tabuleiro().inflate(18, 18)
+    pygame.draw.rect(TELA, (0, 28, 16), caixa, 1, border_radius=8)
+    ui_shell.desenhar_cantos(TELA, caixa, ui_shell.cor_pulso((0, 150, 78), agora, 0.7, 1.0), tam=16, esp=2)
+    per = 2 * (caixa.w + caixa.h)
+    dist = (agora % 7000) / 7000 * per
+    for passo in range(5):
+        d = (dist - passo * 10) % per
+        if d < caixa.w:
+            px, py = caixa.left + d, caixa.top
+        elif d < caixa.w + caixa.h:
+            px, py = caixa.right, caixa.top + (d - caixa.w)
+        elif d < caixa.w * 2 + caixa.h:
+            px, py = caixa.right - (d - caixa.w - caixa.h), caixa.bottom
+        else:
+            px, py = caixa.left, caixa.bottom - (d - caixa.w * 2 - caixa.h)
+        pygame.draw.circle(TELA, (0, 180, 86), (int(px), int(py)), 2)
+
 def desenhar_tabuleiro():
     agora = pygame.time.get_ticks()
     casa_vez = jogo.peoes[jogo.jogador_atual]["pos"] if jogo.peoes else -1
+    miuda = _fonte_miuda()
     for idx, (x, y) in enumerate(jogo.CASAS):
         if idx == 0:
             fill, borda = (0, 36, 18), (0, 120, 64)
@@ -841,12 +912,18 @@ def desenhar_tabuleiro():
             fill, borda = (0, 28, 14), ui_shell.cor_pulso((0, 180, 90), agora, 0.65, 1.0)
         else:
             fill, borda = (0, 18, 8), (0, 58, 30)
-        pygame.draw.rect(TELA, fill, (x, y, jogo.CASA_TAM, jogo.CASA_TAM), border_radius=6)
-        pygame.draw.rect(TELA, borda, (x, y, jogo.CASA_TAM, jogo.CASA_TAM), 1, border_radius=6)
+        rect = pygame.Rect(x, y, jogo.CASA_TAM, jogo.CASA_TAM)
+        pygame.draw.rect(TELA, fill, rect, border_radius=6)
+        pygame.draw.rect(TELA, borda, rect, 1, border_radius=6)
+        if idx == casa_vez:
+            ui_shell.desenhar_cantos(TELA, rect.inflate(4, 4), ui_shell.cor_pulso((0, 210, 110), agora), tam=8, esp=2)
         if idx == 0:
             desenhar_texto(TELA, "Início", x + jogo.CASA_TAM // 2, y + jogo.CASA_TAM // 2, (150, 210, 168), True, fonte_peao_nome)
         elif idx == jogo.NUM_CASAS - 1:
             desenhar_texto(TELA, "Saída", x + jogo.CASA_TAM // 2, y + jogo.CASA_TAM // 2, (214, 196, 120), True, fonte_peao_nome)
+        else:
+            numero = miuda.render(f"{idx + 1:02d}", True, (0, 78, 42))
+            TELA.blit(numero, (x + jogo.CASA_TAM - numero.get_width() - 5, y + 4))
 
 def desenhar_linhas_tabuleiro():
     casas = jogo.CASAS
@@ -859,6 +936,7 @@ def desenhar_linhas_tabuleiro():
             (x2 + jogo.CASA_TAM // 2, y2 + jogo.CASA_TAM // 2),
             width=2,
         )
+        pygame.draw.circle(TELA, (0, 46, 24), (x1 + jogo.CASA_TAM // 2, y1 + jogo.CASA_TAM // 2), 3)
     if len(casas) < 2:
         return
     t = ((pygame.time.get_ticks() % 9000) / 9000) * (len(casas) - 1)
@@ -870,46 +948,132 @@ def desenhar_linhas_tabuleiro():
     cy = y1 + (y2 - y1) * f + jogo.CASA_TAM / 2
     pygame.draw.circle(TELA, (0, 190, 88), (int(cx), int(cy)), 4)
 
+def _desenhar_minimapa(rect):
+    agora = pygame.time.get_ticks()
+    celula, vao = 11, 3
+    grade = 8 * (celula + vao) - vao
+    x0 = rect.centerx - grade // 2
+    y0 = rect.top
+    ocupantes = {}
+    for i, p in enumerate(jogo.peoes):
+        ocupantes.setdefault(min(p["pos"], jogo.NUM_CASAS - 1), []).append(i)
+    for idx in range(jogo.NUM_CASAS):
+        fila, coluna = _coluna_da_casa(idx)
+        cx = x0 + coluna * (celula + vao)
+        cy = y0 + fila * (celula + vao)
+        if idx == 0:
+            cor = (0, 90, 48)
+        elif idx == jogo.NUM_CASAS - 1:
+            cor = (120, 96, 40)
+        else:
+            cor = (0, 36, 20)
+        pygame.draw.rect(TELA, cor, (cx, cy, celula, celula), border_radius=2)
+        if idx in ocupantes:
+            dono = ocupantes[idx][0]
+            pygame.draw.rect(TELA, jogo.peoes[dono]["cor"], (cx + 2, cy + 2, celula - 4, celula - 4), border_radius=2)
+        if jogo.peoes and idx == jogo.peoes[jogo.jogador_atual]["pos"]:
+            pygame.draw.rect(TELA, ui_shell.cor_pulso((0, 210, 110), agora), (cx - 1, cy - 1, celula + 2, celula + 2), 1, border_radius=2)
+
 def desenhar_hud():
     agora = pygame.time.get_ticks()
     teclas_legenda = ["A", "G", "J", "L"]
-    linhas = max(1, len(jogo.peoes))
-    alto = 16 + 24 * linhas
+    caixa = _caixa_tabuleiro()
     esquerda, topo = 12, 8
-    fim_x = jogo.CASAS[0][0] - 14 if jogo.CASAS else 300
-    painel = pygame.Rect(esquerda, topo, max(160, fim_x - esquerda), alto)
-    pygame.draw.rect(TELA, (6, 12, 9), painel, border_radius=8)
-    pygame.draw.rect(TELA, (0, 80, 44), painel, 1, border_radius=8)
+    largura = max(168, caixa.left - 16 - esquerda)
+    linhas = max(1, len(jogo.peoes))
+    alto = 36 + 38 * linhas
+    painel = pygame.Rect(esquerda, topo, largura, alto)
+    ui_shell.desenhar_glass(TELA, painel, radius=10)
+    desenhar_texto(TELA, "OPERADORES", painel.centerx, painel.top + 14, ui_shell.NEON, True, fonte_peao_nome)
     clip_anterior = TELA.get_clip()
-    TELA.set_clip(painel.inflate(-16, -6))
+    TELA.set_clip(painel.inflate(-12, -8))
     for i, p in enumerate(jogo.peoes):
         ativo = i == jogo.jogador_atual
-        cor = ui_shell.cor_pulso((214, 196, 120), agora, 0.75, 1.0) if ativo else (140, 176, 150)
+        y = painel.top + 30 + i * 38
+        cor = ui_shell.cor_pulso((214, 196, 120), agora, 0.75, 1.0) if ativo else (150, 186, 160)
+        pygame.draw.rect(TELA, p["cor"], (painel.left + 12, y + 2, 8, 8), border_radius=2)
         sufixo = f" [{teclas_legenda[i]}]" if not codigo_sala_atual else ("  você" if i == meu_idx else "")
-        texto_status = f"{p['nome']}{sufixo}  casa {p['pos']+1}"
+        extra = ""
         if p.get("buff_ativo"):
-            texto_status += "  buff"
+            extra += " buff"
         if p.get("ignorar_proxima_negativa"):
-            texto_status += "  escudo"
-        desenhar_texto(TELA, texto_status, painel.left + 12, painel.top + 8 + i * 24, cor, False, fonte_mono)
+            extra += " escudo"
+        desenhar_texto(TELA, f"{p['nome']}{sufixo}", painel.left + 26, y - 2, cor, False, fonte_peao_nome)
+        desenhar_texto(TELA, f"casa {p['pos'] + 1}{extra}", painel.right - 78, y - 2, (120, 156, 132), False, _fonte_miuda())
+        barra = pygame.Rect(painel.left + 26, y + 16, painel.w - 46, 4)
+        pygame.draw.rect(TELA, (16, 32, 22), barra)
+        cheio = int(barra.w * (p["pos"] / max(1, jogo.NUM_CASAS - 1)))
+        if cheio > 0:
+            pygame.draw.rect(TELA, (0, 130, 64) if not ativo else (0, 180, 90), (barra.x, barra.y, cheio, barra.h))
     TELA.set_clip(clip_anterior)
+
+    canal = pygame.Rect(esquerda, painel.bottom + 10, largura, max(120, ALTURA - 86 - (painel.bottom + 10)))
+    ui_shell.desenhar_glass(TELA, canal, radius=10)
+    desenhar_texto(TELA, "CANAL ABERTO", canal.centerx, canal.top + 16, ui_shell.NEON, True, fonte_peao_nome)
+    base = canal.top + 58
+    for i in range(12):
+        altura_barra = 6 + int((0.5 + 0.5 * math.sin(agora * 0.005 + i * 0.7)) * 26)
+        bx = canal.left + 16 + i * ((canal.w - 32) // 12)
+        pygame.draw.rect(TELA, (0, 120, 62), (bx, base - altura_barra, 7, altura_barra))
+    fala = _FALAS_TELA[(agora // 2400) % len(_FALAS_TELA)]
+    desenhar_texto(TELA, fala, canal.centerx, base + 22, ui_shell.cor_pulso(ui_shell.MUTED, agora, 0.7, 1.0), True, _fonte_miuda())
+    hexdump = "".join("0123456789ABCDEF"[(agora // 90 + i * 3) % 16] for i in range(16))
+    desenhar_texto(TELA, hexdump, canal.centerx, base + 42, (0, 110, 64), True, _fonte_miuda())
+    registros = (
+        "> handshake ok",
+        "> rota serpente ativa",
+        "> peões no uplink",
+        "> firewall em espera",
+        "> sentinela ausente",
+        "> hardline no índice 64",
+    )
+    y_log = base + 68
+    for i, registro in enumerate(registros):
+        if y_log > canal.bottom - 36:
+            break
+        cor = (150, 196, 164) if i == (agora // 700) % len(registros) else (70, 104, 84)
+        desenhar_texto(TELA, registro, canal.left + 16, y_log, cor, False, _fonte_miuda())
+        y_log += 20
+    desenhar_texto(TELA, "64 casas  ·  hardline no fim", canal.centerx, canal.bottom - 18, (110, 146, 122), True, _fonte_miuda())
+
     if not jogo.peoes:
         return
     jogador_da_vez = jogo.peoes[jogo.jogador_atual]
-    pill = pygame.Rect(LARGURA - 250, 10, 230, 36)
-    pygame.draw.rect(TELA, (8, 16, 12), pill, border_radius=8)
+    uplink = pygame.Rect(caixa.right + 16, 8, LARGURA - 12 - (caixa.right + 16), ALTURA - 116)
+    ui_shell.desenhar_glass(TELA, uplink, radius=10)
+    desenhar_texto(TELA, "UPLINK", uplink.centerx, uplink.top + 16, ui_shell.NEON, True, fonte_peao_nome)
     if codigo_sala_atual and e_minha_vez():
-        pygame.draw.rect(TELA, ui_shell.cor_pulso((0, 160, 74), agora), pill, 1, border_radius=8)
-        desenhar_texto(TELA, "SUA VEZ", pill.centerx, pill.centery, (186, 230, 196), True, fonte_mono)
+        rotulo = "SUA VEZ"
+        cor_rotulo = (186, 230, 196)
     else:
-        pygame.draw.rect(TELA, (0, 80, 44), pill, 1, border_radius=8)
-        desenhar_texto(TELA, f"Vez de {jogador_da_vez['nome'][:14]}", pill.centerx, pill.centery, (214, 196, 120), True, fonte_mono)
-    if codigo_sala_atual:
-        desenhar_texto(TELA, f"Sala {codigo_sala_atual}", LARGURA - 135, 58, (140, 176, 150), True, fonte_mono)
+        rotulo = "VEZ DE"
+        cor_rotulo = (214, 196, 120)
+    desenhar_texto(TELA, rotulo, uplink.centerx, uplink.top + 40, cor_rotulo, True, _fonte_miuda())
+    desenhar_texto(TELA, jogador_da_vez["nome"][:16], uplink.centerx, uplink.top + 64, (230, 236, 228), True, fonte_botao or fonte)
+    faltam = max(0, jogo.NUM_CASAS - 1 - jogador_da_vez["pos"])
+    desenhar_texto(TELA, f"casa {jogador_da_vez['pos'] + 1}   ·   faltam {faltam}", uplink.centerx, uplink.top + 96, (150, 186, 160), True, _fonte_miuda())
+    if not codigo_sala_atual:
+        dica = f"tecla {teclas_legenda[jogo.jogador_atual]}"
+    else:
+        dica = f"sala {codigo_sala_atual}"
+    desenhar_texto(TELA, dica, uplink.centerx, uplink.top + 116, (120, 156, 132), True, _fonte_miuda())
+    trilho = pygame.Rect(uplink.left + 18, uplink.top + 136, uplink.w - 36, 6)
+    pygame.draw.rect(TELA, (16, 32, 22), trilho, border_radius=3)
+    avance = int(trilho.w * (jogador_da_vez["pos"] / max(1, jogo.NUM_CASAS - 1)))
+    if avance > 0:
+        pygame.draw.rect(TELA, (0, 160, 78), (trilho.x, trilho.y, avance, trilho.h), border_radius=3)
+    _desenhar_minimapa(pygame.Rect(uplink.left, uplink.top + 160, uplink.w, 130))
+    desenhar_texto(TELA, "mapa da fuga", uplink.centerx, uplink.top + 286, (110, 146, 122), True, _fonte_miuda())
+    y_fala = uplink.top + 316
+    for k in range(3):
+        linha = _FALAS_TELA[(agora // 2400 + k) % len(_FALAS_TELA)]
+        cor = (186, 214, 190) if k == 0 else (90, 120, 100)
+        desenhar_texto(TELA, linha, uplink.centerx, y_fala + k * 22, cor, True, _fonte_miuda())
 
 def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado):
     TELA.fill(PRETO_MATRIX)
     rain_effect.update_and_draw(TELA)
+    desenhar_moldura_tabuleiro()
     desenhar_tabuleiro()
     desenhar_linhas_tabuleiro()
 
@@ -934,13 +1098,13 @@ def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, 
             peao_rect = peao_img_redimensionada.get_rect(center=(x + jogo.CASA_TAM//2 + offset, y + jogo.CASA_TAM//2))
             TELA.blit(peao_img_redimensionada, peao_rect)
             if i == jogo.jogador_atual:
-                desenhar_texto(TELA, p['nome'], peao_rect.centerx, peao_rect.top - 8, cor_nome, True, fonte_peao_nome)
+                desenhar_texto(TELA, p['nome'], x + 6, max(4, y - 18), cor_nome, False, fonte_peao_nome)
         else:
             circ_x = int(x + jogo.CASA_TAM//2 + offset)
             circ_y = int(y + jogo.CASA_TAM//2)
             pygame.draw.circle(TELA, p["cor"], (circ_x, circ_y), 16)
             if i == jogo.jogador_atual:
-                desenhar_texto(TELA, p['nome'], circ_x, circ_y - 25, cor_nome, True, fonte_peao_nome)
+                desenhar_texto(TELA, p['nome'], x + 6, max(4, y - 18), cor_nome, False, fonte_peao_nome)
 
     desenhar_hud()
     
@@ -951,6 +1115,10 @@ def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, 
         ret_fundo = pygame.Rect(cx - w // 2, ALTURA // 2 - h // 2 + dy, w, h)
         ui_shell.desenhar_glass(TELA, ret_fundo, radius=14)
         desenhar_texto(TELA, "TRANSMISSÃO", cx, ret_fundo.top + 28, ui_shell.NEON, True, fonte_subtitulo)
+        desenhar_texto(TELA, "RX", ret_fundo.left + 22, ret_fundo.top + 16, ui_shell.MUTED, False, fonte_peao_nome)
+        origem = (jogo.personagem_carta or "sistema").replace("_", " ").upper()
+        desenhar_texto(TELA, origem, ret_fundo.left + 22, ret_fundo.top + 34, (150, 186, 160), False, fonte_peao_nome)
+        desenhar_texto(TELA, "AO VIVO", ret_fundo.right - 86, ret_fundo.top + 16, ui_shell.cor_pulso((186, 214, 170), pygame.time.get_ticks()), False, fonte_peao_nome)
         y_pos_sprite = ret_fundo.top + 65
         if jogo.personagem_carta and jogo.personagem_carta in personagem_sprites:
             sprite = personagem_sprites[jogo.personagem_carta]
@@ -984,6 +1152,13 @@ def desenhar_pausa():
     for y in range(0, ALTURA, 3):
         pygame.draw.line(TELA, (0, 0, 0), (0, y), (LARGURA, y))
     card = pygame.Rect(LARGURA // 2 - 280, int(ALTURA * 0.18), 560, 420)
+    ui_shell.desenhar_colunas(
+        TELA, card,
+        "SIMULAÇÃO",
+        ("> partida congelada", "> o tabuleiro espera", "> nada foi perdido", "> o dado não rola", "> zion segue na escuta"),
+        "RETORNO",
+        ("> continuar o turno", "> opções mexe no áudio", "> menu deixa esta tela", "> a sala online fica", "> a casa atual permanece"),
+    )
     ui_shell.desenhar_glass(TELA, card, radius=16)
     ui_shell.desenhar_titulo_neon(TELA, "PAUSA", LARGURA // 2, card.top + 48, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     btn_w, btn_h = 340, 52
@@ -998,6 +1173,8 @@ def desenhar_pausa():
     rects_botoes_pausa["menu"] = ui_shell.desenhar_botao_neon(
         TELA, "VOLTAR AO MENU", btn_x, y_start + 2 * (btn_h + 14), btn_w, btn_h, estilo="danger", fonte=fonte_botao
     )
+    ui_shell.desenhar_rodape(TELA, "a fuga continua de onde parou", LARGURA // 2, card.bottom - 36)
+    ui_shell.desenhar_rodape(TELA, "esc também volta ao jogo", LARGURA // 2, card.bottom - 16)
 
 
 

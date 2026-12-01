@@ -312,10 +312,73 @@ def desenhar_splash_overlay(tela, largura, altura, fonte_titulo, fonte_botao, fo
         desenhar_texto(tela, "preparando a sessão", largura // 2, barra.centery, MUTED, True, fonte_mono)
 
 
+_fonte_coluna_cache = None
+
+
+def _fonte_coluna():
+    global _fonte_coluna_cache
+    if _fonte_coluna_cache is None:
+        _fonte_coluna_cache = pygame.font.SysFont("consolas", 13)
+    return _fonte_coluna_cache
+
+
+def _painel_lateral(tela, rect, titulo, linhas, agora):
+    desenhar_glass(tela, rect, radius=12)
+    fonte = _fonte_coluna()
+    desenhar_texto(tela, titulo, rect.centerx, rect.top + 16, NEON, True, fonte)
+    pygame.draw.line(tela, NEON_DIM, (rect.left + 12, rect.top + 32), (rect.right - 12, rect.top + 32), 1)
+    clip = tela.get_clip()
+    tela.set_clip(rect.inflate(-12, -8))
+    y = rect.top + 42
+    destaque = (agora // 800) % max(1, len(linhas))
+    for i, linha in enumerate(linhas):
+        if y > rect.bottom - 52:
+            break
+        cor = NEON_SOFT if i == destaque else MUTED
+        desenhar_texto(tela, linha, rect.left + 12, y, cor, False, fonte)
+        y += 20
+    tela.set_clip(clip)
+    base = rect.bottom - 26
+    passo = max(8, (rect.w - 24) // 8)
+    for i in range(8):
+        altura_barra = 4 + int((0.5 + 0.5 * math.sin(agora * 0.004 + i * 0.6)) * 14)
+        pygame.draw.rect(tela, (0, 120, 62), (rect.left + 12 + i * passo, base - altura_barra, 6, altura_barra))
+
+
+def desenhar_colunas(tela, card, titulo_e, linhas_e, titulo_d, linhas_d):
+    """Painéis nas margens. Não cobre o cartão central."""
+    agora = pygame.time.get_ticks()
+    altura = tela.get_height()
+    largura_e = card.left - 26
+    if largura_e >= 108:
+        painel = pygame.Rect(12, card.top, largura_e, card.h)
+        if painel.bottom > altura - 12:
+            painel.h = altura - 12 - painel.top
+        _painel_lateral(tela, painel, titulo_e, linhas_e, agora)
+    x_d = card.right + 14
+    largura_d = tela.get_width() - 12 - x_d
+    if largura_d >= 108:
+        painel = pygame.Rect(x_d, card.top, largura_d, card.h)
+        if painel.bottom > altura - 12:
+            painel.h = altura - 12 - painel.top
+        _painel_lateral(tela, painel, titulo_d, linhas_d, agora)
+
+
+def desenhar_rodape(tela, texto, x, y):
+    desenhar_texto(tela, texto, x, y, MUTED, True, _fonte_coluna())
+
+
 def desenhar_menu_principal(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao, fonte_mono, t_ms=0):
     fundo_shell(tela, rain_effect)
 
     card = pygame.Rect(int(largura * 0.22), int(altura * 0.10), int(largura * 0.56), int(altura * 0.78))
+    desenhar_colunas(
+        tela, card,
+        "SESSÃO",
+        ("> mesmo aparelho", "> salas no firebase", "> manual da zion", "> áudio nas opções", "> 64 casas na rota", "> pílula no final"),
+        "PROTOCOLO",
+        ("> 2 a 4 operadores", "> teclas A G J L", "> só quem joga age", "> a saída é a hardline", "> não confie no smith", "> uplink instável"),
+    )
     desenhar_glass(tela, card, alpha=170, radius=22)
 
     desenhar_titulo_neon(tela, "JOGO DA VIDA", largura // 2, card.top + 58, fonte_titulo, NEON, t_ms)
@@ -354,12 +417,20 @@ def desenhar_menu_principal(tela, rain_effect, largura, altura, fonte_titulo, fo
     rects["sair"] = desenhar_botao_neon(
         tela, "SAIR  ·  Desconectar", btn_x, y, btn_w, btn_h, VERMELHO_BTN, VERMELHO_HOVER, fonte_botao, estilo="danger"
     )
+    desenhar_rodape(tela, "zion na escuta   ·   escolha um acesso", largura // 2, card.bottom - 22)
     return rects
 
 
 def desenhar_salas(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao, fonte_mono, t_ms=0):
     fundo_shell(tela, rain_effect)
     card = pygame.Rect(int(largura * 0.24), int(altura * 0.16), int(largura * 0.52), int(altura * 0.64))
+    desenhar_colunas(
+        tela, card,
+        "HOST",
+        ("> criar gera o código", "> o QR fica no lobby", "> você dá o início", "> a sala guarda vitórias", "> revanche no mesmo código"),
+        "CONVIDADO",
+        ("> entre com o código", "> ou aponte o QR", "> marque pronto", "> só a sua vez joga", "> o host abre a fuga"),
+    )
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "SALAS ONLINE", largura // 2, card.top + 56, fonte_titulo, NEON, t_ms)
     desenhar_texto(tela, "Criar gera um código. Entrar usa o de quem hospeda.", largura // 2, card.top + 108, MUTED, True, fonte_mono)
@@ -374,12 +445,21 @@ def desenhar_salas(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao
     rects["entrar"] = desenhar_botao_neon(tela, "ENTRAR EM SALA", btn_x, y, btn_w, btn_h, AZUL_BTN, AZUL_HOVER, fonte_botao, estilo="outline")
     y += btn_h + gap
     rects["voltar"] = desenhar_botao_neon(tela, "VOLTAR", btn_x, y, btn_w, btn_h, VERMELHO_BTN, VERMELHO_HOVER, fonte_botao, estilo="danger")
+    desenhar_rodape(tela, "o código tem 4 a 6 caracteres", largura // 2, card.bottom - 36)
+    desenhar_rodape(tela, "celular entra sem digitar, pelo QR", largura // 2, card.bottom - 16)
     return rects
 
 
 def desenhar_entrar(tela, rain_effect, largura, altura, input_codigo, fonte_titulo, fonte_botao, fonte_mono, t_ms=0):
     fundo_shell(tela, rain_effect)
     card = pygame.Rect(int(largura * 0.22), int(altura * 0.16), int(largura * 0.56), int(altura * 0.62))
+    desenhar_colunas(
+        tela, card,
+        "CÓDIGO",
+        ("> letras e números", "> sem espaço", "> o host lê em voz", "> ou mostre o QR"),
+        "LINK",
+        ("> a sala já existe", "> você entra como convidado", "> o nome se edita no lobby", "> pronto libera o início"),
+    )
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "ENTRAR NA SALA", largura // 2, card.top + 56, fonte_titulo, NEON, t_ms)
     desenhar_texto(tela, "Quatro a seis caracteres", largura // 2, card.top + 108, MUTED, True, fonte_mono)
@@ -428,6 +508,13 @@ def desenhar_opcoes_shell(
 ):
     fundo_shell(tela, rain_effect)
     card = pygame.Rect(int(largura * 0.20), int(altura * 0.08), int(largura * 0.60), int(altura * 0.84))
+    desenhar_colunas(
+        tela, card,
+        "MIXER",
+        ("> geral corta tudo", "> música de fundo", "> efeitos do dado", "> a pausa herda isso", "> nada muda a partida"),
+        "OUVIDO",
+        ("> exige um toque", "> no celular, volume alto", "> 0% deixa mudo", "> 100% é o teto", "> zion fica quieta"),
+    )
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "OPÇÕES", largura // 2, card.top + 50, fonte_titulo, NEON, t_ms)
 
@@ -453,6 +540,7 @@ def desenhar_opcoes_shell(
         y += 125
 
     bw, bh = 340, 52
+    desenhar_rodape(tela, "o som só acorda depois do primeiro toque", largura // 2, card.bottom - 96)
     rects["voltar"] = desenhar_botao_neon(
         tela, texto_voltar.upper(), largura // 2 - bw // 2, card.bottom - 70, bw, bh, VERMELHO_BTN, VERMELHO_HOVER, fonte_botao, estilo="danger"
     )
@@ -472,7 +560,14 @@ def desenhar_ajuda(
     t_ms=0,
 ):
     fundo_shell(tela, rain_effect)
-    card = pygame.Rect(int(largura * 0.12), int(altura * 0.08), int(largura * 0.76), int(altura * 0.72))
+    card = pygame.Rect(int(largura * 0.20), int(altura * 0.08), int(largura * 0.60), int(altura * 0.72))
+    desenhar_colunas(
+        tela, card,
+        "ÍNDICE",
+        ("> 01  o jogo", "> 02  modo local", "> 03  salas online", "> 04  controles"),
+        "NOTA",
+        ("> use as setas", "> não muda a partida", "> leia antes da fuga", "> zion assina"),
+    )
     desenhar_glass(tela, card, alpha=180, radius=18)
     desenhar_titulo_neon(tela, "AJUDA // MANUAL ZION", largura // 2, card.top + 42, fonte_titulo, NEON, t_ms)
 
@@ -489,6 +584,7 @@ def desenhar_ajuda(
             pygame.draw.circle(tela, NEON, (cx, card.bottom - 28), 4)
         else:
             pygame.draw.circle(tela, BORDA, (cx, card.bottom - 28), 3, 1)
+    desenhar_rodape(tela, f"pág {pagina % n + 1}/{n}   ·   manual de campo", card.right - 120, card.bottom - 28)
 
     rects = {}
     bw, bh = 160, 50
