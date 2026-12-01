@@ -8,6 +8,7 @@ import os
 import re
 import time
 import random
+import math
 import json
 import traceback
 from utils import (
@@ -726,32 +727,32 @@ def desenhar_qtd_jogadores(rain_effect):
 def desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on):
     global rects_botoes_nome
     rects_botoes_nome = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Identifiquem-se, Programadores", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
+    ui_shell.fundo_shell(TELA, rain_effect)
+    ui_shell.desenhar_titulo_neon(TELA, "IDENTIFIQUEM-SE", LARGURA // 2, int(ALTURA * 0.14), fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     teclas_legenda = ["A", "G", "J", "L"]
-    campo_w, campo_h = LARGURA * 0.4, 55 
-    campos_y = ALTURA * 0.28
+    campo_w, campo_h = int(LARGURA * 0.42), 52
+    campos_y = int(ALTURA * 0.26)
     for i in range(num_jogadores):
-        x = LARGURA//2 - campo_w//2
-        y = campos_y + i*(campo_h + 12)
-        pygame.draw.rect(TELA, (5,25,5), (x, y, campo_w, campo_h), border_radius=8)
-        pygame.draw.rect(TELA, VERDE_MATRIX, (x, y, campo_w, campo_h), 2, border_radius=8)
+        x = LARGURA // 2 - campo_w // 2
+        y = campos_y + i * (campo_h + 12) + ui_shell.desloc()
+        pygame.draw.rect(TELA, (8, 18, 12), (x, y, campo_w, campo_h), border_radius=8)
+        cor_borda = ui_shell.NEON if foco_jogador == i else ui_shell.BORDA
+        pygame.draw.rect(TELA, cor_borda, (x, y, campo_w, campo_h), 1, border_radius=8)
         texto = nomes[i] + ("_" if cursor_on and foco_jogador == i else "")
         rects_botoes_nome[f"campo{i}"] = pygame.Rect(x, y, campo_w, campo_h)
-        desenhar_texto(TELA, f"Programador {i+1} ({teclas_legenda[i]}): {texto}", x+12, y + campo_h//2 - 12, VERDE_MATRIX, False, fonte_mono)
-    btn_w, btn_h = 280, 60
-    btn_y = campos_y + num_jogadores*(campo_h + 12) + 20
-    desenhar_botao(TELA, "Confirmar Nomes", LARGURA//2 - btn_w//2, btn_y, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
-    rects_botoes_nome["confirmar"] = pygame.Rect(LARGURA//2 - btn_w//2, btn_y, btn_w, btn_h)
+        desenhar_texto(TELA, f"Programador {i+1} ({teclas_legenda[i]}): {texto}", x + 14, y + campo_h // 2 - 12, BRANCO, False, fonte_mono)
+    btn_w, btn_h = 280, 52
+    btn_y = campos_y + num_jogadores * (campo_h + 12) + 24
+    rects_botoes_nome["confirmar"] = ui_shell.desenhar_botao_neon(
+        TELA, "CONFIRMAR", LARGURA // 2 - btn_w // 2, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
+    )
 
 def desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_escolhidos):
     global rects_botoes_selecao
     rects_botoes_selecao = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
+    ui_shell.fundo_shell(TELA, rain_effect)
     nome_jogador = jogo.peoes[jogador_selecionando]['nome']
-    desenhar_texto(TELA, f"{nome_jogador}, escolha seu avatar:", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
+    ui_shell.desenhar_titulo_neon(TELA, f"{nome_jogador}, escolha seu avatar", LARGURA // 2, int(ALTURA * 0.16), fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     num_chars = len(selecao_sprites)
     sprite_w, sprite_h = 120, 120
     spacing = 20
@@ -764,13 +765,12 @@ def desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_e
         rect = sprite.get_rect(topleft=(x, y_pos))
         rects_botoes_selecao[i] = rect
         mouse_pos = pygame.mouse.get_pos()
+        TELA.blit(sprite, rect)
         if i in personagens_escolhidos:
-            surf = pygame.Surface(rect.size, pygame.SRCALPHA); surf.fill((50, 50, 50, 180)); TELA.blit(sprite, rect); TELA.blit(surf, rect)
-            desenhar_texto(TELA, "Escolhido", rect.centerx, rect.bottom + 15, CINZA, True, fonte)
-        else:
-            if rect.collidepoint(mouse_pos):
-                pygame.draw.rect(TELA, VERDE_MATRIX, (rect.x-4, rect.y-4, rect.w+8, rect.h+8), 3, border_radius=8)
-            TELA.blit(sprite, rect)
+            pygame.draw.rect(TELA, (70, 70, 70), rect, 2, border_radius=8)
+            desenhar_texto(TELA, "Escolhido", rect.centerx, rect.bottom + 16, CINZA, True, fonte)
+        elif rect.collidepoint(mouse_pos):
+            pygame.draw.rect(TELA, ui_shell.NEON, (rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8), 2, border_radius=8)
 
 def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
     global rects_botoes_prologo
@@ -781,13 +781,17 @@ def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
     line_height = fonte_prologo.get_linesize()
     for i, line in enumerate(PROLOGO_LINES):
         y_pos = prologo_scroll_y + (i * line_height)
-        if 0 < y_pos < ALTURA: 
-            desenhar_texto(TELA, line, LARGURA // 2, y_pos, AMARELO, True, fonte_prologo)
-            
+        if 80 < y_pos < ALTURA - 100:
+            desenhar_texto(TELA, line, LARGURA // 2, y_pos, (186, 214, 190), True, fonte_prologo)
+    pygame.draw.rect(TELA, (0, 0, 0), (0, 0, LARGURA, 72))
+    pygame.draw.rect(TELA, (0, 0, 0), (0, ALTURA - 88, LARGURA, 88))
+    desenhar_texto(TELA, "PRÓLOGO", LARGURA // 2, 36, ui_shell.NEON, True, fonte_botao)
+
     btn_w, btn_h = 140, 50
     btn_x, btn_y = LARGURA - btn_w - 20, ALTURA - btn_h - 20
-    desenhar_botao(TELA, "Pular", btn_x, btn_y, btn_w, btn_h, (40,10,10), (80,20,20), fonte_botao)
-    rects_botoes_prologo["pular"] = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
+    rects_botoes_prologo["pular"] = ui_shell.desenhar_botao_neon(
+        TELA, "PULAR", btn_x, btn_y, btn_w, btn_h, estilo="danger", fonte=fonte_botao
+    )
     return prologo_scroll_y + (len(PROLOGO_LINES) * line_height)
 
 def desenhar_cutscene(cutscene_frames, cutscene_frame_atual):
@@ -807,45 +811,84 @@ def desenhar_regras():
               "2. O peão se moverá casa por casa. Após parar, a carta do local será revelada.\n\n"
               "3. Siga as instruções das cartas para avançar ou recuar.\n\n"
               "4. O objetivo é chegar à 'Saída' e fazer a escolha final correta para escapar da Matrix.")
-    desenhar_janela_central(TELA, LARGURA * 0.8, ALTURA * 0.65, (10,25,10), VERDE_MATRIX, "REGRAS", regras, fonte_subtitulo, fonte)
+    ui_shell.desenhar_painel_texto(TELA, "REGRAS", regras, fonte_titulo, fonte, LARGURA, ALTURA)
     btn_w, btn_h = 350, 60
     btn_x = LARGURA // 2 - btn_w // 2
     btn_y = ALTURA - 85
-    desenhar_botao(TELA, "Iniciar Fuga da Matrix", btn_x, btn_y, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
-    rects_botoes_regras["iniciar"] = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
+    rects_botoes_regras["iniciar"] = ui_shell.desenhar_botao_neon(
+        TELA, "INICIAR FUGA", btn_x, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
+    )
 
 def desenhar_tabuleiro():
+    agora = pygame.time.get_ticks()
+    casa_vez = jogo.peoes[jogo.jogador_atual]["pos"] if jogo.peoes else -1
     for idx, (x, y) in enumerate(jogo.CASAS):
-        pygame.draw.rect(TELA, (0, 30, 0), (x, y, jogo.CASA_TAM, jogo.CASA_TAM), border_radius=4)
-        pygame.draw.rect(TELA, (0, 80, 0), (x, y, jogo.CASA_TAM, jogo.CASA_TAM), 2, border_radius=4)
-        if idx == 0: desenhar_texto(TELA, "Início", x + jogo.CASA_TAM//2, y + jogo.CASA_TAM//2, VERDE_MATRIX, True, fonte)
-        elif idx == jogo.NUM_CASAS - 1: desenhar_texto(TELA, "Saída", x + jogo.CASA_TAM//2, y + jogo.CASA_TAM//2, VERDE_MATRIX, True, fonte)
+        if idx == 0:
+            fill, borda = (0, 36, 18), (0, 120, 64)
+        elif idx == jogo.NUM_CASAS - 1:
+            fill, borda = (36, 28, 8), (170, 140, 60)
+        elif idx == casa_vez:
+            fill, borda = (0, 28, 14), ui_shell.cor_pulso((0, 180, 90), agora, 0.65, 1.0)
+        else:
+            fill, borda = (0, 18, 8), (0, 58, 30)
+        pygame.draw.rect(TELA, fill, (x, y, jogo.CASA_TAM, jogo.CASA_TAM), border_radius=6)
+        pygame.draw.rect(TELA, borda, (x, y, jogo.CASA_TAM, jogo.CASA_TAM), 1, border_radius=6)
+        if idx == 0:
+            desenhar_texto(TELA, "Início", x + jogo.CASA_TAM // 2, y + jogo.CASA_TAM // 2, (150, 210, 168), True, fonte_peao_nome)
+        elif idx == jogo.NUM_CASAS - 1:
+            desenhar_texto(TELA, "Saída", x + jogo.CASA_TAM // 2, y + jogo.CASA_TAM // 2, (214, 196, 120), True, fonte_peao_nome)
 
 def desenhar_linhas_tabuleiro():
-    COR_LINHA = (0, 100, 0)
-    for i in range(len(jogo.CASAS) - 1):
-        x1, y1 = jogo.CASAS[i]
-        x2, y2 = jogo.CASAS[i+1]
-        pygame.draw.line(TELA, COR_LINHA, (x1 + jogo.CASA_TAM // 2, y1 + jogo.CASA_TAM // 2), (x2 + jogo.CASA_TAM // 2, y2 + jogo.CASA_TAM // 2), width=4)
+    casas = jogo.CASAS
+    for i in range(len(casas) - 1):
+        x1, y1 = casas[i]
+        x2, y2 = casas[i + 1]
+        pygame.draw.line(
+            TELA, (0, 64, 32),
+            (x1 + jogo.CASA_TAM // 2, y1 + jogo.CASA_TAM // 2),
+            (x2 + jogo.CASA_TAM // 2, y2 + jogo.CASA_TAM // 2),
+            width=2,
+        )
+    if len(casas) < 2:
+        return
+    t = ((pygame.time.get_ticks() % 9000) / 9000) * (len(casas) - 1)
+    i = int(t)
+    f = t - i
+    x1, y1 = casas[i]
+    x2, y2 = casas[min(i + 1, len(casas) - 1)]
+    cx = x1 + (x2 - x1) * f + jogo.CASA_TAM / 2
+    cy = y1 + (y2 - y1) * f + jogo.CASA_TAM / 2
+    pygame.draw.circle(TELA, (0, 190, 88), (int(cx), int(cy)), 4)
 
 def desenhar_hud():
-    y0 = 15
+    agora = pygame.time.get_ticks()
     teclas_legenda = ["A", "G", "J", "L"]
+    alto = 16 + 24 * max(1, len(jogo.peoes))
+    pygame.draw.rect(TELA, (6, 12, 9), (10, 8, 360, alto), border_radius=8)
+    pygame.draw.rect(TELA, (0, 80, 44), (10, 8, 360, alto), 1, border_radius=8)
     for i, p in enumerate(jogo.peoes):
-        cor = AMARELO if i == jogo.jogador_atual else VERDE_MATRIX
-        sufixo = f" [{teclas_legenda[i]}]" if not codigo_sala_atual else (" [VOCÊ]" if i == meu_idx else "")
-        texto_status = f"{p['nome']}{sufixo} - Casa: {p['pos']+1}"
-        if p.get("buff_ativo"): texto_status += " [BUFF]"
-        if p.get("ignorar_proxima_negativa"): texto_status += " [ESCUDO]"
-        desenhar_texto(TELA, texto_status, 15, y0 + i*25, cor, False, fonte_mono)
-    if jogo.peoes:
-        jogador_da_vez = jogo.peoes[jogo.jogador_atual]
-        if codigo_sala_atual and e_minha_vez():
-            desenhar_texto(TELA, ">>> SUA VEZ! <<<", LARGURA - 165, 18, VERDE_MATRIX, True, fonte_mono)
-        else:
-            desenhar_texto(TELA, f"Vez de: {jogador_da_vez['nome'][:14]}", LARGURA - 165, 18, AMARELO, True, fonte_mono)
+        ativo = i == jogo.jogador_atual
+        cor = ui_shell.cor_pulso((214, 196, 120), agora, 0.75, 1.0) if ativo else (140, 176, 150)
+        sufixo = f" [{teclas_legenda[i]}]" if not codigo_sala_atual else ("  você" if i == meu_idx else "")
+        texto_status = f"{p['nome']}{sufixo}   casa {p['pos']+1}"
+        if p.get("buff_ativo"):
+            texto_status += "  buff"
+        if p.get("ignorar_proxima_negativa"):
+            texto_status += "  escudo"
+        desenhar_texto(TELA, texto_status, 22, 16 + i * 24, cor, False, fonte_mono)
+    if not jogo.peoes:
+        return
+    jogador_da_vez = jogo.peoes[jogo.jogador_atual]
+    pill = pygame.Rect(LARGURA - 250, 10, 230, 36)
+    pygame.draw.rect(TELA, (8, 16, 12), pill, border_radius=8)
+    if codigo_sala_atual and e_minha_vez():
+        pygame.draw.rect(TELA, ui_shell.cor_pulso((0, 160, 74), agora), pill, 1, border_radius=8)
+        desenhar_texto(TELA, "SUA VEZ", pill.centerx, pill.centery, (186, 230, 196), True, fonte_mono)
+    else:
+        pygame.draw.rect(TELA, (0, 80, 44), pill, 1, border_radius=8)
+        desenhar_texto(TELA, f"Vez de {jogador_da_vez['nome'][:14]}", pill.centerx, pill.centery, (214, 196, 120), True, fonte_mono)
     if codigo_sala_atual:
-        desenhar_texto(TELA, f"Sala: {codigo_sala_atual}", LARGURA - 165, 46, VERDE_MATRIX, True, fonte_mono)
+        desenhar_texto(TELA, f"Sala {codigo_sala_atual}", LARGURA - 135, 58, (140, 176, 150), True, fonte_mono)
 
 def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado):
     TELA.fill(PRETO_MATRIX)
@@ -885,12 +928,12 @@ def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, 
     desenhar_hud()
     
     if jogo.mensagem_carta:
-        w, h = LARGURA * 0.7, 320
-        cx, cy = LARGURA // 2, ALTURA // 2
-        ret_fundo = pygame.Rect(cx - w // 2, cy - h // 2, w, h)
-        pygame.draw.rect(TELA, (10, 25, 10), ret_fundo, border_radius=8)
-        pygame.draw.rect(TELA, VERDE_MATRIX, ret_fundo, 3, border_radius=8)
-        desenhar_texto(TELA, ">>> TRANSMISSÃO RECEBIDA <<<", cx, ret_fundo.top + 25, VERDE_MATRIX, True, fonte_subtitulo)
+        w, h = int(LARGURA * 0.66), 300
+        cx = LARGURA // 2
+        dy = ui_shell.popup_offset(jogo.mensagem_carta)
+        ret_fundo = pygame.Rect(cx - w // 2, ALTURA // 2 - h // 2 + dy, w, h)
+        ui_shell.desenhar_glass(TELA, ret_fundo, radius=14)
+        desenhar_texto(TELA, "TRANSMISSÃO", cx, ret_fundo.top + 28, ui_shell.NEON, True, fonte_subtitulo)
         y_pos_sprite = ret_fundo.top + 65
         if jogo.personagem_carta and jogo.personagem_carta in personagem_sprites:
             sprite = personagem_sprites[jogo.personagem_carta]
@@ -908,31 +951,36 @@ def desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, 
                 nome_vez = jogo.peoes[jogo.jogador_atual]['nome']
                 desenhar_texto(TELA, f"Aguardando {nome_vez} continuar...", cx, ret_fundo.bottom - 25, CINZA, True, fonte)
             
-    if estado_anim_dado == "rolando" and dice_roll_sprites: 
-        frame = dice_roll_sprites[dado_frame_atual] 
-        TELA.blit(frame, frame.get_rect(center=(LARGURA // 2, ALTURA // 2)))
-    elif estado_anim_dado == "resultado" and dado_resultado_sorteado in dice_result_sprites: 
+    if estado_anim_dado == "rolando" and dice_roll_sprites:
+        frame = dice_roll_sprites[dado_frame_atual]
+        bob = int(math.sin(pygame.time.get_ticks() * 0.02) * 8)
+        TELA.blit(frame, frame.get_rect(center=(LARGURA // 2, ALTURA // 2 + bob)))
+    elif estado_anim_dado == "resultado" and dado_resultado_sorteado in dice_result_sprites:
         frame = dice_result_sprites[dado_resultado_sorteado]
-        TELA.blit(frame, frame.get_rect(center=(LARGURA // 2, ALTURA // 2)))
+        queda = int((1 - min(1, timer_anim_dado / 180)) * 16) if timer_anim_dado else 16
+        TELA.blit(frame, frame.get_rect(center=(LARGURA // 2, ALTURA // 2 + queda)))
     desenhar_botoes_jogo()
 
 def desenhar_pausa():
     global rects_botoes_pausa
     rects_botoes_pausa = {}
-    overlay = pygame.Surface((LARGURA, ALTURA), pygame.SRCALPHA); overlay.fill((0, 0, 0, 180)); TELA.blit(overlay, (0, 0))
-    desenhar_texto(TELA, "PAUSA", LARGURA // 2, ALTURA * 0.25, VERDE_MATRIX, True, fonte_titulo)
-    btn_w, btn_h = 350, 60
+    for y in range(0, ALTURA, 3):
+        pygame.draw.line(TELA, (0, 0, 0), (0, y), (LARGURA, y))
+    card = pygame.Rect(LARGURA // 2 - 280, int(ALTURA * 0.18), 560, 420)
+    ui_shell.desenhar_glass(TELA, card, radius=16)
+    ui_shell.desenhar_titulo_neon(TELA, "PAUSA", LARGURA // 2, card.top + 48, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
+    btn_w, btn_h = 340, 52
     btn_x = LARGURA // 2 - btn_w // 2
-    y_start = ALTURA * 0.40
-    
-    desenhar_botao(TELA, "Continuar", btn_x, y_start, btn_w, btn_h, (10, 40, 10), (20, 80, 20), fonte_botao)
-    rects_botoes_pausa["continuar"] = pygame.Rect(btn_x, y_start, btn_w, btn_h)
-    
-    desenhar_botao(TELA, "Opções", btn_x, y_start + btn_h + 15, btn_w, btn_h, (10, 10, 40), (20, 20, 80), fonte_botao)
-    rects_botoes_pausa["opcoes"] = pygame.Rect(btn_x, y_start + btn_h + 15, btn_w, btn_h)
-    
-    desenhar_botao(TELA, "Voltar ao Menu", btn_x, y_start + 2 * (btn_h + 15), btn_w, btn_h, (40, 10, 10), (80, 20, 20), fonte_botao)
-    rects_botoes_pausa["menu"] = pygame.Rect(btn_x, y_start + 2 * (btn_h + 15), btn_w, btn_h)
+    y_start = card.top + 110
+    rects_botoes_pausa["continuar"] = ui_shell.desenhar_botao_neon(
+        TELA, "CONTINUAR", btn_x, y_start, btn_w, btn_h, estilo="primary", fonte=fonte_botao
+    )
+    rects_botoes_pausa["opcoes"] = ui_shell.desenhar_botao_neon(
+        TELA, "OPÇÕES", btn_x, y_start + btn_h + 14, btn_w, btn_h, estilo="outline", fonte=fonte_botao
+    )
+    rects_botoes_pausa["menu"] = ui_shell.desenhar_botao_neon(
+        TELA, "VOLTAR AO MENU", btn_x, y_start + 2 * (btn_h + 14), btn_w, btn_h, estilo="danger", fonte=fonte_botao
+    )
 
 
 
@@ -1008,30 +1056,34 @@ def desenhar_botoes_jogo():
         desenhar_texto(TELA, f"Vez de {nome_vez}...", r.centerx, r.centery, CINZA, True, fonte)
     elif not animacao_em_andamento and estado_anim_dado == "nenhum":
         rotulo = "CONTINUAR" if jogo.aguardando_carta else "JOGAR DADO"
-        r = pygame.Rect(LARGURA - 290, ALTURA - 95, 270, 70)
-        desenhar_botao(TELA, rotulo, r.x, r.y, r.w, r.h, (10, 60, 10), (20, 110, 20), fonte_botao)
-        rects_botoes_jogo["acao"] = r
-    r2 = pygame.Rect(20, ALTURA - 70, 130, 50)
-    desenhar_botao(TELA, "Pausa", r2.x, r2.y, r2.w, r2.h, (40, 40, 40), (80, 80, 80), fonte)
-    rects_botoes_jogo["pausa"] = r2
+        rects_botoes_jogo["acao"] = ui_shell.desenhar_botao_neon(
+            TELA, rotulo, LARGURA - 290, ALTURA - 95, 270, 64, estilo="primary", fonte=fonte_botao
+        )
+    rects_botoes_jogo["pausa"] = ui_shell.desenhar_botao_neon(
+        TELA, "PAUSA", 20, ALTURA - 70, 130, 48, estilo="outline", fonte=fonte
+    )
 
 def desenhar_pilula_final():
     global rects_botoes_pilula
     rects_botoes_pilula = {}
     TELA.fill(PRETO_MATRIX)
     nome = pilula_final_peao["nome"] if pilula_final_peao else (jogo.peoes[jogo.jogador_atual]["nome"] if jogo.peoes else "Programador")
-    desenhar_texto(TELA, "A ESCOLHA FINAL", LARGURA // 2, ALTURA * 0.18, VERDE_MATRIX, True, fonte_titulo)
-    desenhar_texto(TELA, f"{nome} chegou à Hardline!", LARGURA // 2, ALTURA * 0.28, AMARELO, True, fonte_subtitulo)
-    desenhar_texto(TELA, "Uma pílula te liberta. A outra te devolve à simulação.", LARGURA // 2, ALTURA * 0.37, BRANCO, True, fonte)
+    card = pygame.Rect(int(LARGURA * 0.14), int(ALTURA * 0.12), int(LARGURA * 0.72), int(ALTURA * 0.72))
+    ui_shell.desenhar_glass(TELA, card, radius=18)
+    ui_shell.desenhar_titulo_neon(TELA, "A ESCOLHA FINAL", LARGURA // 2, card.top + 56, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
+    desenhar_texto(TELA, f"{nome} chegou à Hardline", LARGURA // 2, card.top + 110, (214, 196, 120), True, fonte_subtitulo)
+    desenhar_texto(TELA, "Uma pílula liberta. A outra devolve à simulação.", LARGURA // 2, card.top + 155, BRANCO, True, fonte)
     if e_minha_vez():
         btn_w, btn_h = 320, 90
         y = ALTURA * 0.52
         x0 = LARGURA // 2 - btn_w - 30
         x1 = LARGURA // 2 + 30
-        desenhar_botao(TELA, "Pílula Vermelha", x0, y, btn_w, btn_h, (110, 10, 10), (180, 20, 20), fonte_botao)
-        rects_botoes_pilula[0] = pygame.Rect(x0, y, btn_w, btn_h)
-        desenhar_botao(TELA, "Pílula Azul", x1, y, btn_w, btn_h, (10, 30, 110), (20, 60, 180), fonte_botao)
-        rects_botoes_pilula[1] = pygame.Rect(x1, y, btn_w, btn_h)
+        rects_botoes_pilula[0] = ui_shell.desenhar_botao_neon(
+            TELA, "PÍLULA VERMELHA", x0, y, btn_w, btn_h, estilo="danger", fonte=fonte_botao
+        )
+        rects_botoes_pilula[1] = ui_shell.desenhar_botao_neon(
+            TELA, "PÍLULA AZUL", x1, y, btn_w, btn_h, estilo="outline", fonte=fonte_botao
+        )
     else:
         desenhar_texto(TELA, f"Aguardando {nome} fazer a Escolha Final...", LARGURA // 2, ALTURA * 0.56, VERDE_MATRIX, True, fonte_botao)
 
@@ -1039,20 +1091,23 @@ def desenhar_tela_texto(titulo, texto, rotulo_botao, rotulo_sec=None):
     global rects_botoes_fim
     rects_botoes_fim = {}
     TELA.fill(PRETO_MATRIX)
-    desenhar_janela_central(TELA, LARGURA * 0.8, ALTURA * 0.65, (10, 25, 10), VERDE_MATRIX, titulo, texto, fonte_subtitulo, fonte)
+    ui_shell.desenhar_painel_texto(TELA, titulo, texto, fonte_titulo, fonte, LARGURA, ALTURA)
     btn_w, btn_h = 320, 60
     btn_y = ALTURA - 85
     if rotulo_sec:
         x0 = LARGURA // 2 - btn_w - 20
         x1 = LARGURA // 2 + 20
-        desenhar_botao(TELA, rotulo_sec, x0, btn_y, btn_w, btn_h, (10, 50, 20), (20, 100, 40), fonte_botao)
-        rects_botoes_fim["sec"] = pygame.Rect(x0, btn_y, btn_w, btn_h)
-        desenhar_botao(TELA, rotulo_botao, x1, btn_y, btn_w, btn_h, (40, 10, 10), (80, 20, 20), fonte_botao)
-        rects_botoes_fim["acao"] = pygame.Rect(x1, btn_y, btn_w, btn_h)
+        rects_botoes_fim["sec"] = ui_shell.desenhar_botao_neon(
+            TELA, rotulo_sec, x0, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
+        )
+        rects_botoes_fim["acao"] = ui_shell.desenhar_botao_neon(
+            TELA, rotulo_botao, x1, btn_y, btn_w, btn_h, estilo="danger", fonte=fonte_botao
+        )
     else:
         btn_x = LARGURA // 2 - btn_w // 2
-        desenhar_botao(TELA, rotulo_botao, btn_x, btn_y, btn_w, btn_h, (10, 40, 10), (20, 80, 20), fonte_botao)
-        rects_botoes_fim["acao"] = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
+        rects_botoes_fim["acao"] = ui_shell.desenhar_botao_neon(
+            TELA, rotulo_botao, btn_x, btn_y, btn_w, btn_h, estilo="primary", fonte=fonte_botao
+        )
 
 # =====================================================================================
 # LOOP PRINCIPAL ASSÍNCRONO (`async def main`) COM TRY-EXCEPT E TRACEBACK
@@ -1605,6 +1660,7 @@ async def main():
                                         firebase_publicar_estado_partida()
                             o_que_fazer_depois_anim = None 
 
+            ui_shell.preparar_frame(estado, tempo_atual)
             TELA.fill(PRETO_MATRIX)
             if estado == SPLASH_SCREEN: desenhar_splash_screen(splash_frames, splash_frame_atual, splash_anim_concluida)
             elif estado == MENU: desenhar_menu(rain_effect)
@@ -1630,6 +1686,7 @@ async def main():
                 desenhar_tela_texto(titulo_fim, jogo.PAGINAS_DO_EPILOGO[fim_pagina], rotulo_btn, rotulo_lobby)
             elif estado == PAUSA: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado); desenhar_pausa() 
 
+            ui_shell.revelar(TELA, tempo_atual)
             if msg_rede:
                 desenhar_texto(TELA, msg_rede, LARGURA // 2, ALTURA - 22, AMARELO, True, fonte)
 

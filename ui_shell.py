@@ -8,15 +8,22 @@ import pygame
 
 from utils import BRANCO, VERDE_MATRIX, PRETO_MATRIX, desenhar_texto, desenhar_texto_formatado
 
-NEON = (0, 255, 70)
-NEON_DIM = (0, 160, 50)
-NEON_SOFT = (120, 255, 160)
-CYAN = (80, 230, 210)
-GLASS = (6, 14, 10)
-PRETO_TXT = (5, 12, 8)
-MUTED = (150, 190, 160)
-BORDA = (0, 220, 90)
-VERMELHO_OUT = (255, 80, 90)
+NEON = (0, 196, 92)
+NEON_DIM = (0, 120, 58)
+NEON_SOFT = (150, 214, 170)
+CYAN = (70, 168, 158)
+GLASS = (8, 14, 11)
+PRETO_TXT = (6, 14, 9)
+MUTED = (138, 168, 148)
+BORDA = (0, 118, 64)
+VERMELHO_OUT = (176, 72, 78)
+
+_tela_atual = ""
+_t0 = 0
+_seq = 0
+_DURACAO = 480.0
+_SEM_SLIDE = {"jogo", "cutscene", "splash_screen", "pausa"}
+_SEM_REVELAR = {"splash_screen", "cutscene"}
 
 AJUDA_PAGINAS = [
     (
@@ -74,6 +81,58 @@ def pulse(t_ms: int, speed=0.004, lo=0.45, hi=1.0) -> float:
     return lo + (hi - lo) * (0.5 + 0.5 * math.sin(t_ms * speed))
 
 
+def ease(p: float) -> float:
+    p = _clamp(p, 0.0, 1.0)
+    return 1 - (1 - p) ** 3
+
+
+def preparar_frame(nome: str, agora: int) -> None:
+    global _tela_atual, _t0, _seq
+    _seq = 0
+    if nome != _tela_atual:
+        _tela_atual = nome
+        _t0 = agora
+
+
+def progresso(agora: int) -> float:
+    return _clamp((agora - _t0) / _DURACAO, 0.0, 1.0)
+
+
+def desloc(agora: int | None = None) -> int:
+    """Entrada curta, em sequência. O retângulo acompanha o desenho."""
+    global _seq
+    if agora is None:
+        agora = pygame.time.get_ticks()
+    i = _seq
+    _seq += 1
+    if _tela_atual in _SEM_SLIDE:
+        return 0
+    local = _clamp((agora - _t0 - i * 42) / 360.0, 0.0, 1.0)
+    return int((1 - ease(local)) * 18)
+
+
+def cor_pulso(cor, agora: int, lo=0.78, hi=1.0):
+    k = lo + (hi - lo) * (0.5 + 0.5 * math.sin(agora * 0.0028))
+    return tuple(max(0, min(255, int(c * k))) for c in cor)
+
+
+def revelar(tela, agora: int) -> None:
+    if _tela_atual in _SEM_REVELAR:
+        return
+    p = ease(progresso(agora))
+    if p >= 0.995:
+        return
+    w, h = tela.get_size()
+    faixa = int((1 - p) * (h * 0.46))
+    if faixa <= 0:
+        return
+    pygame.draw.rect(tela, (0, 0, 0), (0, 0, w, faixa))
+    pygame.draw.rect(tela, (0, 0, 0), (0, h - faixa, w, faixa))
+    linha = cor_pulso((0, 150, 74), agora, 0.85, 1.0)
+    pygame.draw.line(tela, linha, (0, faixa), (w, faixa), 2)
+    pygame.draw.line(tela, linha, (0, h - faixa - 1), (w, h - faixa - 1), 2)
+
+
 def desenhar_vignette(tela, intensidade=140):
     return
 
@@ -83,14 +142,18 @@ def desenhar_scanlines(tela, espacamento=3, alpha=40):
 
 
 def desenhar_titulo_neon(tela, texto, x, y, fonte, cor=NEON, t_ms=0):
+    y += desloc(t_ms or pygame.time.get_ticks())
     desenhar_texto(tela, texto, x, y, cor, True, fonte)
+    agora = t_ms or pygame.time.get_ticks()
+    larg = fonte.size(str(texto))[0]
+    w = int(larg * ease(progresso(agora)))
+    y2 = y + fonte.get_height() // 2 + 6
+    pygame.draw.line(tela, cor_pulso(NEON_DIM, agora), (x - w // 2, y2), (x + w // 2, y2), 2)
 
 
 def desenhar_texto_pulso(tela, texto, x, y, fonte, cor=BRANCO, t_ms=0):
-    a = int(130 + 125 * pulse(t_ms, 0.0055))
-    surf = fonte.render(texto, True, cor)
-    surf.set_alpha(a)
-    tela.blit(surf, surf.get_rect(center=(x, y)))
+    agora = t_ms or pygame.time.get_ticks()
+    desenhar_texto(tela, texto, x, y, cor_pulso(cor, agora, 0.7, 1.0), True, fonte)
 
 
 def desenhar_cantos(tela, rect, cor=BORDA, tam=18, esp=2):
@@ -105,10 +168,32 @@ def desenhar_cantos(tela, rect, cor=BORDA, tam=18, esp=2):
     pygame.draw.line(tela, cor, (x + w, y + h), (x + w, y + h - tam), esp)
 
 
+_popup_id = None
+_popup_t0 = 0
+
+
+def popup_offset(chave, agora: int | None = None) -> int:
+    global _popup_id, _popup_t0
+    if agora is None:
+        agora = pygame.time.get_ticks()
+    if chave != _popup_id:
+        _popup_id = chave
+        _popup_t0 = agora
+    p = ease(_clamp((agora - _popup_t0) / 320.0, 0.0, 1.0))
+    return int((1 - p) * 28)
+
+
 def desenhar_glass(tela, rect, alpha=165, radius=16):
     """Painel sólido escuro. Sem Surface alpha: no Pygbag isso vira verde estourado."""
-    pygame.draw.rect(tela, (8, 16, 12), rect, border_radius=radius)
-    pygame.draw.rect(tela, (0, 140, 60), rect, 2, border_radius=radius)
+    agora = pygame.time.get_ticks()
+    pygame.draw.rect(tela, (8, 14, 11), rect, border_radius=radius)
+    pygame.draw.rect(tela, cor_pulso((0, 110, 58), agora, 0.85, 1.0), rect, 1, border_radius=radius)
+    desenhar_cantos(tela, rect, cor_pulso(BORDA, agora, 0.7, 1.0), tam=14, esp=1)
+    if rect.w > 220:
+        span = rect.w - 28
+        seg = max(36, span // 6)
+        x0 = rect.left + 14 + int((agora // 14) % max(1, span - seg))
+        pygame.draw.line(tela, (0, 92, 50), (x0, rect.bottom - 10), (x0 + seg, rect.bottom - 10), 2)
 
 
 def desenhar_painel(tela, rect, titulo="", fonte_titulo=None, alpha=170):
@@ -138,40 +223,39 @@ def desenhar_botao_neon(
       - outline: fundo dark + borda neon + texto branco
       - danger: outline vermelho
     """
+    agora = pygame.time.get_ticks()
+    y += desloc(agora)
     mouse = pygame.mouse.get_pos()
     ret = pygame.Rect(x, y, w, h)
     hover = ret.collidepoint(mouse)
+    raio = 8
 
     if estilo == "primary":
-        fill = (0, 200, 70) if hover else (0, 150, 50)
-        pygame.draw.rect(tela, fill, ret, border_radius=10)
-        desenhar_texto(tela, texto, x + w // 2, y + h // 2, PRETO_TXT, True, fonte)
+        fill = (0, 168, 78) if hover else (0, 132, 60)
+        pygame.draw.rect(tela, fill, ret, border_radius=raio)
+        desenhar_texto(tela, texto, ret.centerx, ret.centery, PRETO_TXT, True, fonte)
         return ret
 
     if estilo == "danger":
-        fill = (70, 16, 20) if hover else (28, 8, 10)
-        pygame.draw.rect(tela, fill, ret, border_radius=10)
-        pygame.draw.rect(tela, (160, 40, 48) if hover else (100, 30, 36), ret, 2, border_radius=10)
-        desenhar_texto(tela, texto, x + w // 2, y + h // 2, BRANCO, True, fonte)
+        fill = (58, 16, 20) if hover else (22, 10, 12)
+        pygame.draw.rect(tela, fill, ret, border_radius=raio)
+        pygame.draw.rect(tela, (150, 64, 70) if hover else (96, 40, 46), ret, 1, border_radius=raio)
+        desenhar_texto(tela, texto, ret.centerx, ret.centery, BRANCO, True, fonte)
         return ret
 
-    fill = (18, 36, 24) if hover else (10, 16, 14)
-    pygame.draw.rect(tela, fill, ret, border_radius=10)
-    pygame.draw.rect(tela, (0, 180, 70) if hover else (0, 90, 40), ret, 2, border_radius=10)
-    desenhar_texto(tela, texto, x + w // 2, y + h // 2, BRANCO, True, fonte)
+    fill = (16, 32, 24) if hover else (10, 16, 14)
+    pygame.draw.rect(tela, fill, ret, border_radius=raio)
+    pygame.draw.rect(tela, cor_pulso((0, 150, 74), agora) if hover else (0, 88, 48), ret, 1, border_radius=raio)
+    if hover:
+        marca = (150, 64, 70) if estilo == "danger" else (0, 176, 86)
+        pygame.draw.rect(tela, marca, (ret.x + 7, ret.y + 10, 3, ret.h - 20))
+    desenhar_texto(tela, texto, ret.centerx, ret.centery, BRANCO, True, fonte)
     return ret
 
 
 def fundo_shell(tela, rain_effect):
     tela.fill((0, 0, 0))
     rain_effect.update_and_draw(tela)
-
-
-def _top_nav(tela, largura, fonte_mono, t_ms=0):
-    pill = pygame.Rect(largura // 2 - 260, 18, 520, 40)
-    pygame.draw.rect(tela, (6, 14, 10), pill, border_radius=20)
-    pygame.draw.rect(tela, (0, 90, 40), pill, 1, border_radius=20)
-    desenhar_texto(tela, "ABOUT  //  PLAY  //  ONLINE  //  HELP", pill.centerx, pill.centery, MUTED, True, fonte_mono)
 
 
 def desenhar_loading(tela, progresso, total, rain_effect, fonte_titulo, fonte_mono, largura, altura, t_ms=0):
@@ -186,12 +270,16 @@ def desenhar_loading(tela, progresso, total, rain_effect, fonte_titulo, fonte_mo
     desenhar_texto(tela, "prepare-se para o despertar", largura // 2, card.top + 120, MUTED, True, fonte_mono)
 
     percent = 0.0 if total <= 0 else progresso / total
-    bar_w, bar_h = int(card.w * 0.7), 14
+    bar_w, bar_h = int(card.w * 0.7), 10
     bar = pygame.Rect(largura // 2 - bar_w // 2, card.bottom - 70, bar_w, bar_h)
-    pygame.draw.rect(tela, (20, 35, 25), bar, border_radius=8)
-    if percent > 0:
-        pygame.draw.rect(tela, NEON, (bar.x, bar.y, int(bar_w * _clamp(percent, 0, 1)), bar_h), border_radius=8)
-    pygame.draw.rect(tela, BORDA, bar, 1, border_radius=8)
+    pygame.draw.rect(tela, (16, 28, 20), bar, border_radius=5)
+    cheio = int(bar_w * _clamp(percent, 0, 1))
+    if cheio > 0:
+        pygame.draw.rect(tela, NEON_DIM, (bar.x, bar.y, cheio, bar_h), border_radius=5)
+        brilho = 28
+        x_brilho = bar.x + int((t_ms // 12) % max(1, cheio))
+        pygame.draw.rect(tela, NEON, (x_brilho, bar.y, min(brilho, cheio), bar_h), border_radius=5)
+    pygame.draw.rect(tela, BORDA, bar, 1, border_radius=5)
     desenhar_texto(tela, f"{int(percent * 100):02d}%  ·  linkando hardline", largura // 2, bar.bottom + 22, MUTED, True, fonte_mono)
 
 
@@ -221,16 +309,15 @@ def desenhar_splash_overlay(tela, largura, altura, fonte_titulo, fonte_botao, fo
 
 def desenhar_menu_principal(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao, fonte_mono, t_ms=0):
     fundo_shell(tela, rain_effect)
-    _top_nav(tela, largura, fonte_mono, t_ms)
 
-    card = pygame.Rect(int(largura * 0.20), int(altura * 0.12), int(largura * 0.60), int(altura * 0.78))
+    card = pygame.Rect(int(largura * 0.22), int(altura * 0.10), int(largura * 0.56), int(altura * 0.78))
     desenhar_glass(tela, card, alpha=170, radius=22)
 
     desenhar_titulo_neon(tela, "JOGO DA VIDA", largura // 2, card.top + 58, fonte_titulo, NEON, t_ms)
     desenhar_texto(tela, "A MATRIX", largura // 2, card.top + 108, BRANCO, True, fonte_botao)
     desenhar_texto(
         tela,
-        "Escolha como entrar na simulação. Você pode voltar a qualquer momento.",
+        "Escolha como entrar na simulação.",
         largura // 2,
         card.top + 148,
         MUTED,
@@ -395,3 +482,14 @@ def desenhar_ajuda(
         tela, "VOLTAR AO MENU", largura // 2 - 150, y, 300, bh, VERMELHO_BTN, VERMELHO_HOVER, fonte_botao, estilo="danger"
     )
     return rects
+
+
+def desenhar_painel_texto(tela, titulo, corpo, fonte_titulo, fonte_corpo, largura, altura):
+    agora = pygame.time.get_ticks()
+    dy = popup_offset(str(titulo), agora)
+    w, h = int(largura * 0.7), int(altura * 0.58)
+    rect = pygame.Rect((largura - w) // 2, (altura - h) // 2 - 24 + dy, w, h)
+    desenhar_glass(tela, rect, radius=16)
+    desenhar_titulo_neon(tela, titulo, largura // 2, rect.top + 42, fonte_titulo, NEON, agora)
+    area = pygame.Rect(rect.left + 36, rect.top + 78, rect.w - 72, rect.h - 100)
+    desenhar_texto_formatado(tela, corpo, BRANCO, area, fonte_corpo)
