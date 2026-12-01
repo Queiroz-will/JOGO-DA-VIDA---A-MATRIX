@@ -16,13 +16,58 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "jogo-da-vida---a-matrix"
-RUNTIME_FILES = ["main.py", "jogo.py", "utils.py", "firebase_sync.py", "lobby_ui.py", "README.md"]
+RUNTIME_FILES = [
+    "main.py",
+    "jogo.py",
+    "utils.py",
+    "firebase_sync.py",
+    "lobby_ui.py",
+    "ui_shell.py",
+    "README.md",
+]
 OUTPUT_FILES = [
     "index.html",
     "favicon.png",
     f"{APP_NAME}.apk",
     f"{APP_NAME}.tar.gz",
 ]
+
+
+MATRIX_LOADER_CSS = """
+<style id="matrix-loader-theme">
+  html, body {
+    background: #000 !important;
+    color: #00ff46 !important;
+    font-family: Consolas, "Courier New", monospace !important;
+  }
+  #infobox {
+    background: rgba(0, 24, 10, 0.92) !important;
+    color: #7CFFB2 !important;
+    border: 1px solid #00ff46 !important;
+    border-radius: 6px !important;
+    box-shadow: 0 0 24px rgba(0, 255, 70, 0.35) !important;
+    padding: 18px 28px !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
+  }
+</style>
+"""
+
+
+def _estilizar_index_web(index_path: Path) -> None:
+    """Troca o loading ciano padrão do Pygbag por tema Matrix preto/verde."""
+    if not index_path.exists():
+        return
+    html = index_path.read_text(encoding="utf-8", errors="ignore")
+    html = html.replace('platform.document.body.style.background = "#7f7f7f"',
+                        'platform.document.body.style.background = "#000000"')
+    html = html.replace("Loading, please wait ...", "Entrando na Matrix...")
+    if 'id="matrix-loader-theme"' not in html:
+        if "</head>" in html:
+            html = html.replace("</head>", MATRIX_LOADER_CSS + "\n</head>", 1)
+        else:
+            html = MATRIX_LOADER_CSS + html
+    index_path.write_text(html, encoding="utf-8")
 
 
 def main() -> int:
@@ -58,6 +103,8 @@ def main() -> int:
                 print(f"[build_web] ERRO: arquivo esperado não encontrado: {src}", file=sys.stderr)
                 return 1
             shutil.copy2(src, build_web_dir / out_name)
+
+        _estilizar_index_web(build_web_dir / "index.html")
 
         # Atualiza cache local se o Pygbag baixou algo novo
         stage_cache = stage / "build" / "web-cache"

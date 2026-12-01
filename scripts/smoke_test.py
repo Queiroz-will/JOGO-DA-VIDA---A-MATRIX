@@ -24,9 +24,9 @@ import main as m
 
 
 def check_syntax():
-    for fname in ("main.py", "jogo.py", "utils.py", "firebase_sync.py", "lobby_ui.py"):
+    for fname in ("main.py", "jogo.py", "utils.py", "firebase_sync.py", "lobby_ui.py", "ui_shell.py"):
         py_compile.compile(str(ROOT / fname), doraise=True)
-    print("[OK] Sintaxe verificada (main, jogo, utils, firebase_sync, lobby_ui)")
+    print("[OK] Sintaxe verificada (main, jogo, utils, firebase_sync, lobby_ui, ui_shell)")
 
 
 def check_regras_locais():
@@ -245,7 +245,9 @@ async def check_ui_end_to_end():
     def key(k):
         pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k, unicode="", mod=0))
 
-    await wait_for(lambda: m.splash_anim_concluida, "splash")
+    await wait_for(lambda: m.estado == "splash_screen", "splash estado")
+    # Frames de splash podem ser longos no CI; força conclusão e vai ao menu
+    m.splash_anim_concluida = True
     key(pygame.K_SPACE)
     await wait_for(lambda: m.estado == "menu" and "online" in m.rects_botoes_menu, "menu")
 

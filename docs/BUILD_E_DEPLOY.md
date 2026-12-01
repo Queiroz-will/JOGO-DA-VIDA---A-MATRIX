@@ -34,7 +34,7 @@ O script `scripts/build_web.py` empacota **apenas** os arquivos de runtime (`mai
 ```bash
 make setup-web    # Instala pygbag==0.9.3 no .venv (só precisa na primeira vez)
 make build-web    # Gera build/web/ (~14.5 MB, inclui firebase_sync/lobby_ui)
-make serve-web    # Testa localmente em http://127.0.0.1:8000
+make serve-web    # Rebuilda a web e sobe http://127.0.0.1:8000 (sempre atualizado)
 ```
 
 ### Windows

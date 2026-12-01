@@ -30,7 +30,7 @@ run-multi: $(PYTHON) ## Abre 2 janelas simultâneas para testar Lobby + Multipla
 	$(PYTHON) main.py & $(PYTHON) main.py & wait
 
 check: $(PYTHON) ## Verifica a sintaxe Python dos módulos principais
-	$(PYTHON) -m py_compile main.py jogo.py utils.py firebase_sync.py lobby_ui.py scripts/build_web.py scripts/smoke_test.py
+	$(PYTHON) -m py_compile main.py jogo.py utils.py firebase_sync.py lobby_ui.py ui_shell.py scripts/build_web.py scripts/smoke_test.py
 	@echo "Sintaxe OK!"
 
 test: $(PYTHON) ## Roda os testes automatizados (regras locais + protocolo multiplayer + UI)
@@ -40,8 +40,9 @@ build-web: $(PYTHON) ## Gera build web limpa em build/web/ via Pygbag (sem empac
 	@$(PYTHON) -c "import pygbag" 2>/dev/null || $(PIP) install -r requirements-web.txt
 	$(PYTHON) scripts/build_web.py
 
-serve-web: ## Sobe servidor HTTP local em http://127.0.0.1:8000 para testar build/web/
-	@echo "Abrindo build web em http://127.0.0.1:$(PORT)"
+serve-web: build-web ## Rebuilda a web e sobe http://127.0.0.1:8000 (sempre com código atual)
+	@echo "Build atualizada. Abrindo http://127.0.0.1:$(PORT)  (Ctrl+C para parar)"
+	@echo "Dica: use Ctrl+Shift+R no navegador se a página ainda parecer antiga (cache)."
 	$(SYS_PYTHON) -m http.server $(PORT) --bind 127.0.0.1 --directory build/web
 
 clean: ## Remove caches Python e arquivos temporários do Pygbag

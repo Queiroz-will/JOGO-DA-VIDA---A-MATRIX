@@ -1,64 +1,8 @@
-# lobby_ui.py — telas de salas online e lobby estilo Among Us
+# lobby_ui.py — lobby online (estilo Among Us) com shell visual Matrix
 
 import pygame
-from utils import (
-    desenhar_texto,
-    desenhar_botao,
-    BRANCO,
-    VERDE_MATRIX,
-    PRETO_MATRIX,
-    AMARELO,
-    CINZA,
-)
-
-
-def desenhar_salas_menu(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao):
-    rects = {}
-    tela.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(tela)
-    desenhar_texto(tela, "Salas Online - Multiplayer", largura // 2, altura * 0.2, VERDE_MATRIX, True, fonte_titulo)
-    btn_w, btn_h = 350, 60
-    btn_x = largura // 2 - btn_w // 2
-    y_start = altura * 0.4
-    desenhar_botao(tela, "Criar Sala", btn_x, y_start, btn_w, btn_h, (10, 40, 10), (20, 80, 20), fonte_botao)
-    rects["criar"] = pygame.Rect(btn_x, y_start, btn_w, btn_h)
-    desenhar_botao(tela, "Entrar em Sala", btn_x, y_start + btn_h + 20, btn_w, btn_h, (10, 30, 60), (20, 60, 120), fonte_botao)
-    rects["entrar"] = pygame.Rect(btn_x, y_start + btn_h + 20, btn_w, btn_h)
-    desenhar_botao(tela, "Voltar", btn_x, y_start + 2 * (btn_h + 20), btn_w, btn_h, (40, 10, 10), (80, 20, 20), fonte_botao)
-    rects["voltar"] = pygame.Rect(btn_x, y_start + 2 * (btn_h + 20), btn_w, btn_h)
-    return rects
-
-
-def desenhar_entrar_sala(
-    tela,
-    rain_effect,
-    largura,
-    altura,
-    input_codigo,
-    fonte_titulo,
-    fonte_botao,
-    fonte_mono,
-):
-    rects = {}
-    tela.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(tela)
-    desenhar_texto(tela, "Digite o Código da Sala", largura // 2, altura * 0.2, VERDE_MATRIX, True, fonte_titulo)
-
-    campo_w, campo_h = 350, 60
-    campo_x = largura // 2 - campo_w // 2
-    campo_y = altura * 0.4
-    pygame.draw.rect(tela, (5, 25, 5), (campo_x, campo_y, campo_w, campo_h), border_radius=8)
-    pygame.draw.rect(tela, VERDE_MATRIX, (campo_x, campo_y, campo_w, campo_h), 2, border_radius=8)
-    rects["campo"] = pygame.Rect(campo_x, campo_y, campo_w, campo_h)
-    desenhar_texto(tela, input_codigo + "_", campo_x + 20, campo_y + campo_h // 2 - 12, VERDE_MATRIX, False, fonte_mono)
-
-    btn_w, btn_h = 280, 60
-    btn_y = campo_y + campo_h + 30
-    desenhar_botao(tela, "Conectar à Sala", largura // 2 - btn_w // 2, btn_y, btn_w, btn_h, (10, 40, 10), (20, 80, 20), fonte_botao)
-    rects["conectar"] = pygame.Rect(largura // 2 - btn_w // 2, btn_y, btn_w, btn_h)
-    desenhar_botao(tela, "Voltar", largura // 2 - btn_w // 2, btn_y + btn_h + 15, btn_w, btn_h, (40, 10, 10), (80, 20, 20), fonte_botao)
-    rects["voltar"] = pygame.Rect(largura // 2 - btn_w // 2, btn_y + btn_h + 15, btn_w, btn_h)
-    return rects
+from utils import desenhar_texto, BRANCO, VERDE_MATRIX, AMARELO, CINZA
+import ui_shell
 
 
 def desenhar_lobby(
@@ -86,20 +30,18 @@ def desenhar_lobby(
     fonte_peao_nome,
 ):
     rects = {}
-    tela.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(tela)
-
-    desenhar_texto(tela, "LOBBY DA MATRIX", largura // 2, 42, VERDE_MATRIX, True, fonte_titulo)
+    ui_shell.fundo_shell(tela, rain_effect)
+    ui_shell.desenhar_titulo_neon(tela, "LOBBY DA MATRIX", largura // 2, 42, fonte_titulo, VERDE_MATRIX, pygame.time.get_ticks())
 
     box_cod = pygame.Rect(largura // 2 - 220, 82, 290, 50)
     pygame.draw.rect(tela, (8, 30, 8), box_cod, border_radius=8)
     pygame.draw.rect(tela, AMARELO, box_cod, 2, border_radius=8)
     desenhar_texto(tela, f"CÓDIGO: {codigo_sala}", box_cod.centerx, box_cod.centery, AMARELO, True, fonte_botao)
 
-    btn_copiar = pygame.Rect(box_cod.right + 12, 82, 145, 50)
     txt_copiar = "Copiado!" if pygame.time.get_ticks() < aviso_copia_ate else "Copiar"
-    desenhar_botao(tela, txt_copiar, btn_copiar.x, btn_copiar.y, btn_copiar.w, btn_copiar.h, (15, 45, 70), (25, 80, 130), fonte)
-    rects["copiar"] = btn_copiar
+    rects["copiar"] = ui_shell.desenhar_botao_neon(
+        tela, txt_copiar, box_cod.right + 12, 82, 145, 50, ui_shell.AZUL_BTN, ui_shell.AZUL_HOVER, fonte, accent=ui_shell.CYAN
+    )
 
     card_w, card_h, gap = 255, 195, 24
     total_w = 4 * card_w + 3 * gap
@@ -194,33 +136,33 @@ def desenhar_lobby(
     )
 
     btn_y = 575
-    btn_sair = pygame.Rect(start_x, btn_y, 240, 60)
-    desenhar_botao(tela, "Sair da Sala", btn_sair.x, btn_sair.y, btn_sair.w, btn_sair.h, (55, 12, 12), (105, 22, 22), fonte_botao)
-    rects["sair"] = btn_sair
+    rects["sair"] = ui_shell.desenhar_botao_neon(
+        tela, "Sair da Sala", start_x, btn_y, 240, 60, ui_shell.VERMELHO_BTN, ui_shell.VERMELHO_HOVER, fonte_botao, accent=(255, 90, 90)
+    )
 
     if papel == "host":
         btn_iniciar = pygame.Rect(painel.right - 390, btn_y, 390, 60)
         if qtd_atual >= 2:
-            desenhar_botao(
+            rects["iniciar"] = ui_shell.desenhar_botao_neon(
                 tela,
                 "INICIAR PARTIDA",
                 btn_iniciar.x,
                 btn_iniciar.y,
                 btn_iniciar.w,
                 btn_iniciar.h,
-                (10, 75, 20),
-                (20, 130, 35),
+                ui_shell.VERDE_BTN,
+                ui_shell.VERDE_HOVER,
                 fonte_botao,
+                accent=VERDE_MATRIX,
             )
-            rects["iniciar"] = btn_iniciar
         else:
-            pygame.draw.rect(tela, (35, 35, 35), btn_iniciar, border_radius=8)
-            pygame.draw.rect(tela, (90, 90, 90), btn_iniciar, 2, border_radius=8)
+            pygame.draw.rect(tela, (35, 35, 35), btn_iniciar, border_radius=4)
+            pygame.draw.rect(tela, (90, 90, 90), btn_iniciar, 2, border_radius=4)
             desenhar_texto(tela, "Aguardando 2º jogador...", btn_iniciar.centerx, btn_iniciar.centery, CINZA, True, fonte_botao)
     else:
         banner = pygame.Rect(painel.right - 450, btn_y, 450, 60)
-        pygame.draw.rect(tela, (10, 25, 40), banner, border_radius=8)
-        pygame.draw.rect(tela, (40, 120, 200), banner, 2, border_radius=8)
+        pygame.draw.rect(tela, (10, 25, 40), banner, border_radius=4)
+        pygame.draw.rect(tela, ui_shell.CYAN, banner, 2, border_radius=4)
         desenhar_texto(tela, "Aguardando o Host iniciar...", banner.centerx, banner.centery, BRANCO, True, fonte_botao)
 
     return rects

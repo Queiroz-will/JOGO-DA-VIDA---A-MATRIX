@@ -31,6 +31,7 @@ except Exception as e:
 import firebase_sync as fb
 from firebase_sync import session as online
 import lobby_ui
+import ui_shell
 
 FIREBASE_URL = fb.FIREBASE_URL
 ROOM_CODE_RE = fb.ROOM_CODE_RE
@@ -177,22 +178,17 @@ class LoadingRain:
             if self.y_pos[i] > self.altura: self.y_pos[i] = random.randint(-100, 0)
 
 def desenhar_tela_loading(progresso, total, rain_effect):
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.desenhar(TELA)
-    texto_surf = fonte_loading_titulo.render("ENTRANDO NA MATRIX, PREPARE-SE", True, BRANCO)
-    texto_rect = texto_surf.get_rect(center=(LARGURA // 2, ALTURA // 2))
-    TELA.blit(texto_surf, texto_rect)
-
-    bar_w = LARGURA * 0.6
-    bar_h = 25
-    bar_x = LARGURA // 2 - bar_w // 2
-    bar_y = ALTURA * 0.75
-    percent = progresso / total
-    current_w = max(0, bar_w * percent)
-    
-    pygame.draw.rect(TELA, (50, 50, 50), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
-    pygame.draw.rect(TELA, VERDE_MATRIX, (bar_x, bar_y, current_w, bar_h), border_radius=5)
-    pygame.draw.rect(TELA, BRANCO, (bar_x, bar_y, bar_w, bar_h), 2, border_radius=5)
+    ui_shell.desenhar_loading(
+        TELA,
+        progresso,
+        total,
+        rain_effect,
+        fonte_loading_titulo,
+        fonte_loading_rain,
+        LARGURA,
+        ALTURA,
+        pygame.time.get_ticks(),
+    )
     pygame.display.flip()
 
 # Variáveis globais de assets e controle
@@ -596,6 +592,7 @@ rects_botoes_salas = {}
 rects_botoes_entrar = {}
 rects_botoes_lobby = {}
 rects_botoes_opcoes = {}
+rects_botoes_ajuda = {}
 rects_botoes_qtd = {}
 rects_botoes_nome = {}
 rects_botoes_selecao = {}
@@ -604,43 +601,54 @@ rects_botoes_pausa = {}
 rects_botoes_prologo = {}
 rects_botoes_regras = {}
 rects_botoes_fim = {}
+ajuda_pagina = 0
 
 def desenhar_splash_screen(splash_frames, splash_frame_atual, splash_anim_concluida):
     TELA.fill(PRETO_MATRIX)
-    if splash_frames and splash_frame_atual < len(splash_frames): 
-        frame_atual_img = splash_frames[splash_frame_atual]
-        TELA.blit(frame_atual_img, (0, 0))
-    # Trocado elif por if para desenhar o texto por cima da imagem quando concluir ou se não houver frames
-    if not splash_frames or splash_anim_concluida:
-        desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.3, BRANCO, True, fonte_titulo)
-        desenhar_texto(TELA, "APERTE QUALQUER TECLA PARA COMEÇAR", LARGURA//2, ALTURA - 100, BRANCO, True, fonte_botao)
+    if splash_frames and splash_frame_atual < len(splash_frames):
+        TELA.blit(splash_frames[splash_frame_atual], (0, 0))
+    ui_shell.desenhar_splash_overlay(
+        TELA,
+        LARGURA,
+        ALTURA,
+        fonte_titulo,
+        fonte_botao,
+        fonte_mono or fonte_botao,
+        pygame.time.get_ticks(),
+        concluida=(not splash_frames or splash_anim_concluida),
+    )
 
 def desenhar_menu(rain_effect):
     global rects_botoes_menu
-    rects_botoes_menu = {} 
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Jogo da Vida - A Matrix", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
-    btn_w, btn_h = 440, 60
-    btn_x = LARGURA // 2 - btn_w // 2
-    y_start = ALTURA * 0.35
-    desenhar_botao(TELA, "Modo Local (Pass-and-Play)", btn_x, y_start, btn_w, btn_h, (10,40,10), (20,80,20), fonte_botao)
-    rects_botoes_menu["local"] = pygame.Rect(btn_x, y_start, btn_w, btn_h)
-    desenhar_botao(TELA, "Salas Online (Multiplayer)", btn_x, y_start + btn_h + 15, btn_w, btn_h, (10,20,50), (20,40,100), fonte_botao)
-    rects_botoes_menu["online"] = pygame.Rect(btn_x, y_start + btn_h + 15, btn_w, btn_h)
-    desenhar_botao(TELA, "Opções", btn_x, y_start + 2 * (btn_h + 15), btn_w, btn_h, (10,10,40), (20,20,80), fonte_botao)
-    rects_botoes_menu["opcoes"] = pygame.Rect(btn_x, y_start + 2 * (btn_h + 15), btn_w, btn_h)
-    desenhar_botao(TELA, "Sair", btn_x, y_start + 3 * (btn_h + 15), btn_w, btn_h, (40,10,10), (80,20,20), fonte_botao)
-    rects_botoes_menu["sair"] = pygame.Rect(btn_x, y_start + 3 * (btn_h + 15), btn_w, btn_h)
+    rects_botoes_menu = ui_shell.desenhar_menu_principal(
+        TELA, rain_effect, LARGURA, ALTURA, fonte_titulo, fonte_botao, fonte_mono or fonte_botao, pygame.time.get_ticks()
+    )
 
 def desenhar_salas_menu(rain_effect):
     global rects_botoes_salas
-    rects_botoes_salas = lobby_ui.desenhar_salas_menu(TELA, rain_effect, LARGURA, ALTURA, fonte_titulo, fonte_botao)
+    rects_botoes_salas = ui_shell.desenhar_salas(
+        TELA, rain_effect, LARGURA, ALTURA, fonte_titulo, fonte_botao, fonte_mono or fonte_botao, pygame.time.get_ticks()
+    )
 
 def desenhar_entrar_sala(rain_effect):
     global rects_botoes_entrar
-    rects_botoes_entrar = lobby_ui.desenhar_entrar_sala(
-        TELA, rain_effect, LARGURA, ALTURA, input_codigo_sala, fonte_titulo, fonte_botao, fonte_mono
+    rects_botoes_entrar = ui_shell.desenhar_entrar(
+        TELA, rain_effect, LARGURA, ALTURA, input_codigo_sala, fonte_titulo, fonte_botao, fonte_mono or fonte_botao, pygame.time.get_ticks()
+    )
+
+def desenhar_ajuda(rain_effect):
+    global rects_botoes_ajuda
+    rects_botoes_ajuda = ui_shell.desenhar_ajuda(
+        TELA,
+        rain_effect,
+        LARGURA,
+        ALTURA,
+        fonte_titulo,
+        fonte_botao,
+        fonte_mono or fonte_botao,
+        fonte or fonte_botao,
+        ajuda_pagina,
+        pygame.time.get_ticks(),
     )
 
 def desenhar_lobby(rain_effect, cursor_on):
@@ -671,55 +679,40 @@ def desenhar_lobby(rain_effect, cursor_on):
 
 def desenhar_opcoes(rain_effect, VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, estado_anterior_opcoes):
     global rects_botoes_opcoes
-    rects_botoes_opcoes = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Opções", LARGURA//2, ALTURA * 0.1, VERDE_MATRIX, True, fonte_titulo)
-    btn_vol_size = 45 
-    y_start = ALTURA * 0.22
-    desenhar_texto(TELA, "Volume Geral", LARGURA//2, y_start, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "-", LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["geral-"] = pygame.Rect(LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size)
-    desenhar_texto(TELA, f"{int(VOLUME_GERAL*100)}%", LARGURA//2, y_start + 55, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "+", LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["geral+"] = pygame.Rect(LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size)
-    
-    y_start += 100 
-    desenhar_texto(TELA, "Música", LARGURA//2, y_start, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "-", LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["musica-"] = pygame.Rect(LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size)
-    desenhar_texto(TELA, f"{int(VOLUME_MUSICA*100)}%", LARGURA//2, y_start + 55, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "+", LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["musica+"] = pygame.Rect(LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size)
-    
-    y_start += 100 
-    desenhar_texto(TELA, "Efeitos Sonoros", LARGURA//2, y_start, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "-", LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["efeitos-"] = pygame.Rect(LARGURA//2 - 100, y_start + 35, btn_vol_size, btn_vol_size)
-    desenhar_texto(TELA, f"{int(VOLUME_EFEITOS*100)}%", LARGURA//2, y_start + 55, BRANCO, True, fonte_botao)
-    desenhar_botao(TELA, "+", LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size, (40,40,40), (80,80,80), fonte_botao)
-    rects_botoes_opcoes["efeitos+"] = pygame.Rect(LARGURA//2 + 60, y_start + 35, btn_vol_size, btn_vol_size)
-    
-    btn_voltar_w, btn_voltar_h = 350, 55 
     texto_voltar = "Voltar à Pausa" if estado_anterior_opcoes == "pausa" else "Voltar ao Menu"
-    desenhar_botao(TELA, texto_voltar, LARGURA//2 - btn_voltar_w//2, ALTURA - 75, btn_voltar_w, btn_voltar_h, (40,10,10), (80,20,20), fonte_botao)
-    rects_botoes_opcoes["voltar"] = pygame.Rect(LARGURA//2 - btn_voltar_w//2, ALTURA - 75, btn_voltar_w, btn_voltar_h)
+    rects_botoes_opcoes = ui_shell.desenhar_opcoes_shell(
+        TELA,
+        rain_effect,
+        LARGURA,
+        ALTURA,
+        fonte_titulo,
+        fonte_botao,
+        fonte_mono or fonte_botao,
+        VOLUME_GERAL,
+        VOLUME_MUSICA,
+        VOLUME_EFEITOS,
+        texto_voltar,
+        pygame.time.get_ticks(),
+    )
 
 def desenhar_qtd_jogadores(rain_effect):
     global rects_botoes_qtd
     rects_botoes_qtd = {}
-    TELA.fill(PRETO_MATRIX)
-    rain_effect.update_and_draw(TELA)
-    desenhar_texto(TELA, "Quantidade de Programadores", LARGURA//2, ALTURA * 0.15, VERDE_MATRIX, True, fonte_titulo)
-    btn_size = 90
-    spacing = 20
+    ui_shell.fundo_shell(TELA, rain_effect)
+    ui_shell.desenhar_titulo_neon(
+        TELA, "PROGRAMADORES", LARGURA // 2, int(ALTURA * 0.14), fonte_titulo, VERDE_MATRIX, pygame.time.get_ticks()
+    )
+    desenhar_texto(TELA, "quantos despertarão nesta sessão?", LARGURA // 2, int(ALTURA * 0.22), ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
+    btn_size = 100
+    spacing = 28
     total_width = 3 * btn_size + 2 * spacing
-    start_x = LARGURA//2 - total_width // 2
-    y_pos = ALTURA * 0.4
+    start_x = LARGURA // 2 - total_width // 2
+    y_pos = int(ALTURA * 0.42)
     for i in range(2, 5):
         x_pos = start_x + (i - 2) * (btn_size + spacing)
-        desenhar_botao(TELA, str(i), x_pos, y_pos, btn_size, btn_size, (10,40,10), (20,80,20), fonte_botao)
-        rects_botoes_qtd[i] = pygame.Rect(x_pos, y_pos, btn_size, btn_size)
+        rects_botoes_qtd[i] = ui_shell.desenhar_botao_neon(
+            TELA, str(i), x_pos, y_pos, btn_size, btn_size, ui_shell.VERDE_BTN, ui_shell.VERDE_HOVER, fonte_botao, accent=VERDE_MATRIX
+        )
 
 def desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on):
     global rects_botoes_nome
@@ -1050,6 +1043,7 @@ async def main():
         global dado_frame_timer, dado_resultado_sorteado, input_codigo_sala, codigo_sala_atual, fim_pagina, tarefa_entrar, tarefa_sync, msg_rede
         global meu_nome_online, meu_avatar_online, editando_nome_lobby, pilula_final_peao, vencedor_nome
         global VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, click_sound, move_sound, dice_roll_sound, falha_sound, splash_sound, cutscene_sound
+        global ajuda_pagina
 
         # Inicialização do Loading
         loading_rain_effect = LoadingRain(LARGURA, ALTURA, fonte_loading_rain)
@@ -1087,7 +1081,9 @@ async def main():
         rain_effect = MatrixRain(LARGURA, ALTURA, fonte_mono) 
 
         # Estados
-        SPLASH_SCREEN, MENU, SALAS_MENU, LOBBY, ENTRAR_SALA, OPCOES = "splash_screen", "menu", "salas_menu", "lobby", "entrar_sala", "opcoes"
+        SPLASH_SCREEN, MENU, SALAS_MENU, LOBBY, ENTRAR_SALA, OPCOES, AJUDA = (
+            "splash_screen", "menu", "salas_menu", "lobby", "entrar_sala", "opcoes", "ajuda"
+        )
         QTD_JOGADORES, NOME, SELECAO_PERSONAGEM, PROLOGO, CUTSCENE, REGRAS = "qtd_jogadores", "nome", "selecao_personagem", "prologo", "cutscene", "regras"
         JOGO, PILULA_FINAL, PILULA_FALHA, FIM, PAUSA = "jogo", "pilula_final", "pilula_falha", "fim", "pausa"
         estado = SPLASH_SCREEN 
@@ -1151,12 +1147,27 @@ async def main():
                             if click_sound: click_sound.play()
                             msg_rede = ""
                             estado = SALAS_MENU
+                        elif "ajuda" in rects_botoes_menu and rects_botoes_menu["ajuda"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            ajuda_pagina = 0
+                            estado = AJUDA
                         elif "opcoes" in rects_botoes_menu and rects_botoes_menu["opcoes"].collidepoint(mouse_pos):
                             if click_sound: click_sound.play()
                             estado = OPCOES; estado_anterior_opcoes = "menu" 
                         elif "sair" in rects_botoes_menu and rects_botoes_menu["sair"].collidepoint(mouse_pos):
                             pygame.quit()
                             return
+
+                    elif estado == AJUDA:
+                        if "prev" in rects_botoes_ajuda and rects_botoes_ajuda["prev"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            ajuda_pagina = (ajuda_pagina - 1) % len(ui_shell.AJUDA_PAGINAS)
+                        elif "next" in rects_botoes_ajuda and rects_botoes_ajuda["next"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            ajuda_pagina = (ajuda_pagina + 1) % len(ui_shell.AJUDA_PAGINAS)
+                        elif "voltar" in rects_botoes_ajuda and rects_botoes_ajuda["voltar"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            estado = MENU
                     
                     elif estado == SALAS_MENU:
                         if "criar" in rects_botoes_salas and rects_botoes_salas["criar"].collidepoint(mouse_pos):
@@ -1560,6 +1571,7 @@ async def main():
             elif estado == SALAS_MENU: desenhar_salas_menu(rain_effect)
             elif estado == ENTRAR_SALA: desenhar_entrar_sala(rain_effect)
             elif estado == LOBBY: desenhar_lobby(rain_effect, cursor_on)
+            elif estado == AJUDA: desenhar_ajuda(rain_effect)
             elif estado == OPCOES: desenhar_opcoes(rain_effect, VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, estado_anterior_opcoes)
             elif estado == QTD_JOGADORES: desenhar_qtd_jogadores(rain_effect)
             elif estado == NOME: desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on)

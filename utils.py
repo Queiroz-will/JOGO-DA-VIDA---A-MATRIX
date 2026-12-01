@@ -158,13 +158,14 @@ class MatrixRain:
         self.tam_fonte = tam_fonte
         self.colunas = max(1, largura // tam_fonte)
         self.y_pos = [random.randint(-1000, 0) for _ in range(self.colunas)]
+        self.velocidade_min = velocidade_min
+        self.velocidade_max = velocidade_max
         self.vel = [random.randint(velocidade_min, velocidade_max) for _ in range(self.colunas)]
         self.caracteres = [chr(i) for i in range(33, 127)]
-        # Cache dos glifos: renderizar fonte a cada frame é muito lento no navegador/celular
         self.glifos = {}
         for c in self.caracteres:
             try:
-                self.glifos[c] = fonte.render(c, True, VERDE_MATRIX)
+                self.glifos[c] = fonte.render(c, True, (0, 170, 55))
             except Exception:
                 pass
 
@@ -181,4 +182,4 @@ class MatrixRain:
             self.y_pos[i] += self.vel[i]
             if self.y_pos[i] * self.tam_fonte > self.altura:
                 self.y_pos[i] = random.randint(-20, 0)
-                self.vel[i] = random.randint(1, 4)
+                self.vel[i] = random.randint(self.velocidade_min, self.velocidade_max)
