@@ -160,14 +160,20 @@ class MatrixRain:
         self.y_pos = [random.randint(-1000, 0) for _ in range(self.colunas)]
         self.vel = [random.randint(velocidade_min, velocidade_max) for _ in range(self.colunas)]
         self.caracteres = [chr(i) for i in range(33, 127)]
+        # Cache dos glifos: renderizar fonte a cada frame é muito lento no navegador/celular
+        self.glifos = {}
+        for c in self.caracteres:
+            try:
+                self.glifos[c] = fonte.render(c, True, VERDE_MATRIX)
+            except Exception:
+                pass
 
     def update_and_draw(self, tela):
         for i in range(self.colunas):
             char = random.choice(self.caracteres)
-            try:
-                surf = self.fonte.render(char, True, VERDE_MATRIX)
-            except:
-                surf = pygame.font.SysFont("consolas", self.tam_fonte).render(char, True, VERDE_MATRIX)
+            surf = self.glifos.get(char)
+            if surf is None:
+                continue
             x = i * self.tam_fonte
             y = self.y_pos[i] * self.tam_fonte
             if -self.tam_fonte <= y <= self.altura:

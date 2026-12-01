@@ -159,4 +159,4 @@ def jogar_vez(peao):
 def avancar_turno(replay=False):
     global jogador_atual
     if not replay:
-        jogador_atual = (jogador_atual + 1) % len(peoes)[cite: 5]
+        jogador_atual = (jogador_atual + 1) % len(peoes)
