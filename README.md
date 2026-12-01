@@ -13,9 +13,12 @@ Jogo de tabuleiro digital multiplataforma desenvolvido em **Python** e **Pygame*
 
 ```text
 JOGO-DA-VIDA---A-MATRIX/
-├── main.py                  # Loop assíncrono, máquina de estados, UI e sincronização Firebase
+├── main.py                  # Loop assíncrono, máquina de estados e UI do jogo
+├── firebase_sync.py         # Lobby, sync por turnos, CAS de versão, auth e TTL
+├── lobby_ui.py              # Telas de salas online / lobby
 ├── jogo.py                  # Regras do tabuleiro, baralho de cartas, turnos e pílula final
 ├── utils.py                 # Componentes de UI reutilizáveis e MatrixRain
+├── database.rules.json      # Regras recomendadas do Firebase RTDB
 ├── assets/                  # Sprites, fundos e áudios (.ogg)
 ├── build/web/               # Build web gerada via Pygbag (pronta para GitHub Pages)
 ├── scripts/

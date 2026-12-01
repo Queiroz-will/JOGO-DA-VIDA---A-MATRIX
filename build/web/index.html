@@ -23,7 +23,7 @@ from pathlib import Path
 # do not rename
 async def custom_site():
     import embed
-    platform.document.body.style.background = "#7f7f7f"
+    platform.document.body.style.background = "#000000"
 
     platform.window.transfer.hidden = true
     platform.window.canvas.style.visibility = "visible"
@@ -286,6 +286,25 @@ function show_infobox() {
 
     <script src="https://pygame-web.github.io/cdn/0.9.3//browserfs.min.js"></script>
 
+
+<style id="matrix-loader-theme">
+  html, body {
+    background: #000 !important;
+    color: #00ff46 !important;
+    font-family: Consolas, "Courier New", monospace !important;
+  }
+  #infobox {
+    background: rgba(0, 24, 10, 0.92) !important;
+    color: #7CFFB2 !important;
+    border: 1px solid #00ff46 !important;
+    border-radius: 6px !important;
+    box-shadow: 0 0 24px rgba(0, 255, 70, 0.35) !important;
+    padding: 18px 28px !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
+  }
+</style>
+
 </head>
 
 <body>
@@ -312,7 +331,7 @@ height="720px"
     oncontextmenu="event.preventDefault()" tabindex=1 hidden>
     </canvas>
 
-    <div id="infobox">Loading, please wait ...</div>
+    <div id="infobox">Entrando na Matrix...</div>
 
     <div id=html></div>
 

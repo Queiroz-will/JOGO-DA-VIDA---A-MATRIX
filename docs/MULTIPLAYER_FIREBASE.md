@@ -2,8 +2,9 @@
 
 ## Como Funciona o Lobby (Estilo Among Us)
 
-1. **Criar Sala (Host)**: gera um código de 4 caracteres alfanuméricos, cria `/salas/{codigo}` com `estado_jogo: "lobby"` e leva o Host direto para a tela de **Lobby**.
+1. **Criar Sala (Host)**: gera um código de 4 caracteres com entropia forte (`secrets` / `crypto.getRandomValues` no navegador), cria `/salas/{codigo}` com `estado_jogo: "lobby"` e leva o Host direto para a tela de **Lobby**.
 2. **Entrar em Sala (Cliente)**: valida o formato do código (`^[A-Z0-9]{4,6}$`), verifica se a sala existe, se ainda está em `"lobby"` e se há vaga (máximo 4 jogadores). Se aprovado, grava seu perfil em `/salas/{codigo}/jogadores/{meu_player_id}` e entra no **Lobby**.
+3. **Identidade por aparelho**: `meu_player_id` (`p_` + 8 chars) é gerado com entropia criptográfica e o `random` do Python é re-semeado no boot. No Pygbag/WASM o seed padrão é determinístico — sem essa correção, PC e celular podiam gerar o **mesmo** id e um sobrescrevia o outro no Firebase.
 3. **Personalização no Lobby**:
    - Cada jogador edita apenas o **próprio nome** e escolhe o **próprio avatar** (`1..4`).
    - Avatares escolhidos por outros jogadores ficam bloqueados em tempo real.
@@ -18,13 +19,21 @@
 
 ---
 
-## Sincronização da Partida (Turn-Authoritative)
+## Sincronização da Partida (Turn-Authoritative + CAS)
 
 Durante o jogo (`JOGO`, `PILULA_FINAL`, `PILULA_FALHA`, `FIM`):
 
 - Apenas o jogador da vez (`meu_idx == jogo.jogador_atual`) pode jogar o dado, dispensar a carta ou escolher a pílula final.
-- A cada marco da jogada (carta sorteada, fim do movimento, troca de turno, pílula final, falha ou vitória), o jogador da vez publica um `PATCH` em `/salas/{codigo}.json` incrementando `versao`.
-- Os demais jogadores fazem polling (`GET`) a cada ~1 segundo e aplicam o snapshot sempre que `versao_remota > versao_partida_local`, mantendo posições, cartas na tela, pílula final e tela de vitória sincronizados em todos os dispositivos.
+- No início do movimento, o jogador da vez publica um evento `tipo: "movimento"` (destino/dado) para os espectadores iniciarem a animação casa a casa (sem teleporte).
+- Nos demais marcos (carta, fim do movimento, pílula, falha, vitória) publica `PATCH` em `/salas/{codigo}.json`.
+- **CAS de versão:** antes do `PATCH`, o cliente lê a `versao` remota (+ ETag) e só grava se ninguém avançou; em conflito `412`/`versao` maior, reaplica o snapshot e aborta a escrita.
+- Espectadores fazem polling (~1 s) e aplicam snapshot quando `versao_remota > versao_local`, interpolando peões remotos.
+
+## Auth anônima, TTL e limpeza
+
+- Defina `FIREBASE_API_KEY` (env) para habilitar Anonymous Auth via Identity Toolkit; o token é enviado como `?auth=` nas requisições RTDB.
+- Toda sala grava `expira_em` (`criado_em + 4h`). Lobby sync e entrada removem salas expiradas; ao sair o último jogador a sala é apagada.
+- Regras versionadas no repositório: [`database.rules.json`](../database.rules.json).
 
 ---
 
@@ -35,6 +44,7 @@ Durante o jogo (`JOGO`, `PILULA_FINAL`, `PILULA_FALHA`, `FIM`):
   "salas": {
     "ABCD": {
       "criado_em": 1764549000,
+      "expira_em": 1764563400,
       "host_id": "p_ab12cd34",
       "max_jogadores": 4,
       "estado_jogo": "lobby",
@@ -64,33 +74,6 @@ Durante o jogo (`JOGO`, `PILULA_FINAL`, `PILULA_FALHA`, `FIM`):
 
 ## Regras Recomendadas no Console do Firebase RTDB
 
-Para evitar expiração do "modo teste" e restringir escrita/leitura apenas ao nó `/salas/$codigo` com validação básica:
+Publique o arquivo [`database.rules.json`](../database.rules.json) no console do Firebase (Realtime Database → Rules).
 
-```json
-{
-  "rules": {
-    ".read": false,
-    ".write": false,
-    "salas": {
-      "$codigo": {
-        ".read": "$codigo.matches(/^[A-Z0-9]{4,6}$/)",
-        ".write": "$codigo.matches(/^[A-Z0-9]{4,6}$/)",
-        "max_jogadores": {
-          ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 4"
-        },
-        "estado_jogo": {
-          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'jogando' || newData.val() === 'fim')"
-        },
-        "jogadores": {
-          "$pid": {
-            "nome": { ".validate": "newData.isString() && newData.val().length <= 18" },
-            "avatar": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4" }
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-> **Nota de segurança:** Para exposição pública em larga escala, recomenda-se adicionar Firebase Auth anônimo e vincular `$pid === auth.uid` nas regras acima.
+Com `FIREBASE_API_KEY` configurada, o cliente obtém Auth anônima automaticamente. Para amarrar `player_id` ao `auth.uid` em produção, alinhe o gerador de ID ao `localId` do Identity Toolkit e restrinja writes de `/jogadores/$pid` com `auth != null && $pid === 'p_' + auth.uid` (ou equivalente).

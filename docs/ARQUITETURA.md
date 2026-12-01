@@ -4,18 +4,19 @@
 
 ```text
 JOGO-DA-VIDA---A-MATRIX/
-├── main.py                  # Loop assíncrono (asyncio), máquina de estados, UI, Firebase e entrada (teclado/toque)
-├── jogo.py                  # Regras de negócio: tabuleiro (64 casas), cartas, turnos, lore/epílogo e pílula final
-├── utils.py                 # Componentes de UI reutilizáveis (botões, textos formatados, MatrixRain com cache)
-├── assets/                  # Áudios (.ogg) e imagens (personagens, avatares, dado, splash, cutscene, regras)
-├── build/web/               # Build web gerada pelo Pygbag (index.html, .apk, .tar.gz)
-├── scripts/
-│   ├── build_web.py         # Gera build/web/ a partir de staging limpo (multiplataforma)
-│   └── smoke_test.py        # Testes automatizados headless (local + multiplayer 2 jogadores + UI)
-├── docs/                    # Documentação técnica do projeto
-├── Makefile                 # Atalhos para setup, execução, testes e build web
-├── requirements.txt         # Dependências de runtime (Pygame)
-└── requirements-web.txt     # Dependências para build web (Pygame + Pygbag)
+├── main.py                  # Loop assíncrono, máquina de estados, UI de jogo e ponte com a rede
+├── firebase_sync.py         # Protocolo Lobby/partida (HTTP Firebase, CAS de versão, auth, TTL)
+├── lobby_ui.py              # Telas Salas Online / Entrar / Lobby estilo Among Us
+├── jogo.py                  # Regras: tabuleiro (64 casas), cartas, turnos, lore/epílogo e pílula final
+├── utils.py                 # Componentes de UI reutilizáveis (botões, textos, MatrixRain)
+├── database.rules.json      # Regras recomendadas do Firebase RTDB
+├── assets/                  # Áudios (.ogg) e imagens
+├── build/web/               # Build web (Pygbag)
+├── scripts/                 # build_web.py + smoke_test.py
+├── docs/                    # Documentação técnica
+├── Makefile
+├── requirements.txt
+└── requirements-web.txt
 ```
 
 ---

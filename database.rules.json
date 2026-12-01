@@ -1,0 +1,32 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "salas": {
+      "$codigo": {
+        ".read": "$codigo.matches(/^[A-Z0-9]{4,6}$/)",
+        ".write": "$codigo.matches(/^[A-Z0-9]{4,6}$/)",
+        ".validate": "newData.hasChildren(['host_id', 'estado_jogo', 'versao', 'max_jogadores'])",
+        "max_jogadores": {
+          ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 4"
+        },
+        "estado_jogo": {
+          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'jogando' || newData.val() === 'fim')"
+        },
+        "versao": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() >= data.val())"
+        },
+        "expira_em": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "jogadores": {
+          "$pid": {
+            ".validate": "$pid.matches(/^p_[a-z0-9]{8}$/)",
+            "nome": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18" },
+            "avatar": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4" }
+          }
+        }
+      }
+    }
+  }
+}
