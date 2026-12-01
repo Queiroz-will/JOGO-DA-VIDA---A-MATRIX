@@ -267,9 +267,10 @@ def desenhar_loading(tela, progresso, total, rain_effect, fonte_titulo, fonte_mo
     card = pygame.Rect(int(largura * 0.22), int(altura * 0.28), int(largura * 0.56), int(altura * 0.38))
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "ENTRANDO NA MATRIX", largura // 2, card.top + 70, fonte_titulo, NEON, t_ms)
-    desenhar_texto(tela, "prepare-se para o despertar", largura // 2, card.top + 120, MUTED, True, fonte_mono)
-
     percent = 0.0 if total <= 0 else progresso / total
+    fases = ("lendo arquivos", "montando sprites", "abrindo áudio", "ligando a hardline")
+    fase = fases[min(len(fases) - 1, int(percent * len(fases)))]
+    desenhar_texto(tela, fase, largura // 2, card.top + 120, MUTED, True, fonte_mono)
     bar_w, bar_h = int(card.w * 0.7), 10
     bar = pygame.Rect(largura // 2 - bar_w // 2, card.bottom - 70, bar_w, bar_h)
     pygame.draw.rect(tela, (16, 28, 20), bar, border_radius=5)
@@ -305,6 +306,10 @@ def desenhar_splash_overlay(tela, largura, altura, fonte_titulo, fonte_botao, fo
             estilo="primary",
         )
         desenhar_texto(tela, "ou toque na tela para despertar", largura // 2, btn_y + bh + 22, MUTED, True, fonte_mono)
+    else:
+        barra = pygame.Rect(0, altura - 36, largura, 36)
+        pygame.draw.rect(tela, (0, 0, 0), barra)
+        desenhar_texto(tela, "preparando a sessão", largura // 2, barra.centery, MUTED, True, fonte_mono)
 
 
 def desenhar_menu_principal(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao, fonte_mono, t_ms=0):
@@ -357,9 +362,9 @@ def desenhar_salas(tela, rain_effect, largura, altura, fonte_titulo, fonte_botao
     card = pygame.Rect(int(largura * 0.24), int(altura * 0.16), int(largura * 0.52), int(altura * 0.64))
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "SALAS ONLINE", largura // 2, card.top + 56, fonte_titulo, NEON, t_ms)
-    desenhar_texto(tela, "Multiplayer via hardline Firebase", largura // 2, card.top + 105, MUTED, True, fonte_mono)
+    desenhar_texto(tela, "Criar gera um código. Entrar usa o de quem hospeda.", largura // 2, card.top + 108, MUTED, True, fonte_mono)
 
-    btn_w, btn_h, gap = 340, 54, 16
+    btn_w, btn_h, gap = 340, 54, 18
     btn_x = largura // 2 - btn_w // 2
     y = card.top + 160
     rects = {
@@ -377,14 +382,23 @@ def desenhar_entrar(tela, rain_effect, largura, altura, input_codigo, fonte_titu
     card = pygame.Rect(int(largura * 0.22), int(altura * 0.16), int(largura * 0.56), int(altura * 0.62))
     desenhar_glass(tela, card, alpha=175, radius=20)
     desenhar_titulo_neon(tela, "ENTRAR NA SALA", largura // 2, card.top + 56, fonte_titulo, NEON, t_ms)
-    desenhar_texto(tela, "Digite o código de 4 caracteres", largura // 2, card.top + 105, MUTED, True, fonte_mono)
+    desenhar_texto(tela, "Quatro a seis caracteres", largura // 2, card.top + 108, MUTED, True, fonte_mono)
 
-    campo = pygame.Rect(largura // 2 - 180, card.top + 150, 360, 64)
-    pygame.draw.rect(tela, (0, 20, 10), campo, border_radius=12)
-    pygame.draw.rect(tela, NEON, campo, 2, border_radius=12)
-    cursor = "_" if (t_ms // 400) % 2 == 0 else " "
-    desenhar_texto(tela, (input_codigo or "") + cursor, campo.centerx, campo.centery, NEON, True, fonte_mono)
-
+    codigo = (input_codigo or "")[:6]
+    slot_w, slot_h, gap_s = 52, 64, 12
+    total = 6 * slot_w + 5 * gap_s
+    x0 = largura // 2 - total // 2
+    y_slot = card.top + 150
+    cursor_on = (t_ms // 400) % 2 == 0
+    for i in range(6):
+        slot = pygame.Rect(x0 + i * (slot_w + gap_s), y_slot, slot_w, slot_h)
+        ativo = i == len(codigo)
+        pygame.draw.rect(tela, (6, 16, 12), slot, border_radius=8)
+        pygame.draw.rect(tela, NEON if ativo else BORDA, slot, 1, border_radius=8)
+        glyph = codigo[i] if i < len(codigo) else ("_" if ativo and cursor_on else "")
+        if glyph:
+            desenhar_texto(tela, glyph, slot.centerx, slot.centery, BRANCO, True, fonte_botao)
+    campo = pygame.Rect(x0, y_slot, total, slot_h)
     rects = {"campo": campo}
     bw, bh = 300, 52
     y = campo.bottom + 28
@@ -429,9 +443,12 @@ def desenhar_opcoes_shell(
         rects[f"{key}-"] = desenhar_botao_neon(tela, "−", largura // 2 - 120, y + 26, btn, btn, AZUL_BTN, AZUL_HOVER, fonte_botao, estilo="outline")
         desenhar_texto(tela, f"{int(valor * 100)}%", largura // 2, y + 50, NEON, True, fonte_mono)
         bw = 240
-        track = pygame.Rect(largura // 2 - bw // 2, y + 78, bw, 10)
-        pygame.draw.rect(tela, (25, 40, 30), track, border_radius=5)
-        pygame.draw.rect(tela, NEON, (track.x, track.y, int(bw * valor), 10), border_radius=5)
+        track = pygame.Rect(largura // 2 - bw // 2, y + 82, bw, 8)
+        pygame.draw.rect(tela, (22, 34, 26), track, border_radius=4)
+        cheio = int(bw * max(0.0, min(1.0, valor)))
+        if cheio:
+            pygame.draw.rect(tela, NEON_DIM, (track.x, track.y, cheio, 8), border_radius=4)
+        pygame.draw.circle(tela, NEON, (track.x + cheio, track.centery), 7)
         rects[f"{key}+"] = desenhar_botao_neon(tela, "+", largura // 2 + 72, y + 26, btn, btn, AZUL_BTN, AZUL_HOVER, fonte_botao, estilo="outline")
         y += 125
 
@@ -463,15 +480,15 @@ def desenhar_ajuda(
     desenhar_texto(tela, f"> {titulo}", largura // 2, card.top + 95, NEON_SOFT, True, fonte_botao)
     area = pygame.Rect(card.left + 40, card.top + 130, card.w - 80, card.h - 180)
     desenhar_texto_formatado(tela, corpo, BRANCO, area, fonte_corpo)
-    desenhar_texto(
-        tela,
-        f"página {pagina + 1}/{len(AJUDA_PAGINAS)}",
-        largura // 2,
-        card.bottom - 28,
-        MUTED,
-        True,
-        fonte_mono,
-    )
+    n = len(AJUDA_PAGINAS)
+    dots_w = n * 16
+    x_dot = largura // 2 - dots_w // 2
+    for i in range(n):
+        cx = x_dot + i * 16 + 6
+        if i == pagina % n:
+            pygame.draw.circle(tela, NEON, (cx, card.bottom - 28), 4)
+        else:
+            pygame.draw.circle(tela, BORDA, (cx, card.bottom - 28), 3, 1)
 
     rects = {}
     bw, bh = 160, 50

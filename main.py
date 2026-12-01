@@ -168,7 +168,7 @@ class LoadingRain:
         self.y_pos = [random.randint(-200, 0) for _ in range(self.colunas)]
         self.vel = [random.randint(2, 6) for _ in range(self.colunas)]
         self.caracteres = ['0', '1']
-        self.glifos = {c: fonte.render(c, True, (0, 255, 70)) for c in self.caracteres}
+        self.glifos = {c: fonte.render(c, True, (0, 150, 58)) for c in self.caracteres}
 
     def desenhar(self, tela):
         cor_verde = (0, 255, 70)
@@ -709,29 +709,36 @@ def desenhar_qtd_jogadores(rain_effect):
     global rects_botoes_qtd
     rects_botoes_qtd = {}
     ui_shell.fundo_shell(TELA, rain_effect)
-    ui_shell.desenhar_titulo_neon(
-        TELA, "PROGRAMADORES", LARGURA // 2, int(ALTURA * 0.14), fonte_titulo, VERDE_MATRIX, pygame.time.get_ticks()
-    )
-    desenhar_texto(TELA, "quantos despertarão nesta sessão?", LARGURA // 2, int(ALTURA * 0.22), ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
-    btn_size = 100
-    spacing = 28
-    total_width = 3 * btn_size + 2 * spacing
+    card = pygame.Rect(int(LARGURA * 0.16), int(ALTURA * 0.16), int(LARGURA * 0.68), int(ALTURA * 0.62))
+    ui_shell.desenhar_glass(TELA, card, radius=18)
+    ui_shell.desenhar_titulo_neon(TELA, "PROGRAMADORES", LARGURA // 2, card.top + 58, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
+    desenhar_texto(TELA, "Quantos despertam nesta sessão?", LARGURA // 2, card.top + 112, ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
+    legendas = {2: "DUPLA", 3: "TRIO", 4: "ESQUADRA"}
+    btn_w, btn_h, spacing = 180, 150, 28
+    total_width = 3 * btn_w + 2 * spacing
     start_x = LARGURA // 2 - total_width // 2
-    y_pos = int(ALTURA * 0.42)
+    y_pos = card.top + 170
+    mouse = pygame.mouse.get_pos()
     for i in range(2, 5):
-        x_pos = start_x + (i - 2) * (btn_size + spacing)
-        rects_botoes_qtd[i] = ui_shell.desenhar_botao_neon(
-            TELA, str(i), x_pos, y_pos, btn_size, btn_size, ui_shell.VERDE_BTN, ui_shell.VERDE_HOVER, fonte_botao, accent=VERDE_MATRIX
-        )
+        x_pos = start_x + (i - 2) * (btn_w + spacing)
+        rect = pygame.Rect(x_pos, y_pos + ui_shell.desloc(), btn_w, btn_h)
+        hover = rect.collidepoint(mouse)
+        pygame.draw.rect(TELA, (14, 32, 20) if hover else (8, 16, 12), rect, border_radius=12)
+        pygame.draw.rect(TELA, ui_shell.NEON if hover else ui_shell.BORDA, rect, 1, border_radius=12)
+        desenhar_texto(TELA, str(i), rect.centerx, rect.centery - 16, BRANCO, True, fonte_titulo)
+        desenhar_texto(TELA, legendas[i], rect.centerx, rect.bottom - 36, ui_shell.TEXTO_MUTED, True, fonte_mono or fonte_botao)
+        rects_botoes_qtd[i] = rect
 
 def desenhar_nome(rain_effect, num_jogadores, nomes, foco_jogador, cursor_on):
     global rects_botoes_nome
     rects_botoes_nome = {}
     ui_shell.fundo_shell(TELA, rain_effect)
-    ui_shell.desenhar_titulo_neon(TELA, "IDENTIFIQUEM-SE", LARGURA // 2, int(ALTURA * 0.14), fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
+    card = pygame.Rect(int(LARGURA * 0.22), int(ALTURA * 0.10), int(LARGURA * 0.56), int(ALTURA * 0.78))
+    ui_shell.desenhar_glass(TELA, card, radius=18)
+    ui_shell.desenhar_titulo_neon(TELA, "IDENTIFIQUEM-SE", LARGURA // 2, card.top + 52, fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     teclas_legenda = ["A", "G", "J", "L"]
     campo_w, campo_h = int(LARGURA * 0.42), 52
-    campos_y = int(ALTURA * 0.26)
+    campos_y = card.top + 110
     for i in range(num_jogadores):
         x = LARGURA // 2 - campo_w // 2
         y = campos_y + i * (campo_h + 12) + ui_shell.desloc()
@@ -754,23 +761,23 @@ def desenhar_selecao_personagem(rain_effect, jogador_selecionando, personagens_e
     nome_jogador = jogo.peoes[jogador_selecionando]['nome']
     ui_shell.desenhar_titulo_neon(TELA, f"{nome_jogador}, escolha seu avatar", LARGURA // 2, int(ALTURA * 0.16), fonte_titulo, ui_shell.NEON, pygame.time.get_ticks())
     num_chars = len(selecao_sprites)
-    sprite_w, sprite_h = 120, 120
-    spacing = 20
-    total_w = num_chars * sprite_w + (num_chars - 1) * spacing
-    start_x = LARGURA//2 - total_w//2
-    y_pos = ALTURA//2 - sprite_h//2
+    tile_w, tile_h = 150, 190
+    spacing = 18
+    total_w = num_chars * tile_w + (num_chars - 1) * spacing
+    start_x = LARGURA // 2 - total_w // 2
+    y_pos = int(ALTURA * 0.34)
+    mouse_pos = pygame.mouse.get_pos()
     for i in range(1, num_chars + 1):
-        x = start_x + (i - 1) * (sprite_w + spacing)
+        tile = pygame.Rect(start_x + (i - 1) * (tile_w + spacing), y_pos, tile_w, tile_h)
+        rects_botoes_selecao[i] = tile
         sprite = selecao_sprites[i]
-        rect = sprite.get_rect(topleft=(x, y_pos))
-        rects_botoes_selecao[i] = rect
-        mouse_pos = pygame.mouse.get_pos()
-        TELA.blit(sprite, rect)
-        if i in personagens_escolhidos:
-            pygame.draw.rect(TELA, (70, 70, 70), rect, 2, border_radius=8)
-            desenhar_texto(TELA, "Escolhido", rect.centerx, rect.bottom + 16, CINZA, True, fonte)
-        elif rect.collidepoint(mouse_pos):
-            pygame.draw.rect(TELA, ui_shell.NEON, (rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8), 2, border_radius=8)
+        escolhido = i in personagens_escolhidos
+        hover = tile.collidepoint(mouse_pos) and not escolhido
+        pygame.draw.rect(TELA, (14, 28, 18) if hover else (8, 14, 11), tile, border_radius=12)
+        pygame.draw.rect(TELA, (70, 74, 70) if escolhido else (ui_shell.NEON if hover else ui_shell.BORDA), tile, 1, border_radius=12)
+        img = pygame.transform.scale(sprite, (110, 110))
+        TELA.blit(img, img.get_rect(center=(tile.centerx, tile.top + 78)))
+        desenhar_texto(TELA, "ESCOLHIDO" if escolhido else f"AVATAR {i}", tile.centerx, tile.bottom - 28, CINZA if escolhido else BRANCO, True, fonte_mono or fonte)
 
 def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
     global rects_botoes_prologo
@@ -795,12 +802,15 @@ def desenhar_prologo(rain_effect, prologo_scroll_y, PROLOGO_LINES):
     return prologo_scroll_y + (len(PROLOGO_LINES) * line_height)
 
 def desenhar_cutscene(cutscene_frames, cutscene_frame_atual):
-    TELA.fill(PRETO_MATRIX) 
+    TELA.fill(PRETO_MATRIX)
     if cutscene_frames and cutscene_frame_atual < len(cutscene_frames):
         frame_atual_img = cutscene_frames[cutscene_frame_atual]
         TELA.blit(frame_atual_img, (0, 0))
     else:
-        desenhar_texto(TELA, "Carregando...", LARGURA//2, ALTURA//2, BRANCO, True, fonte)
+        desenhar_texto(TELA, "Carregando...", LARGURA // 2, ALTURA // 2, BRANCO, True, fonte)
+    pygame.draw.rect(TELA, (0, 0, 0), (0, 0, LARGURA, 28))
+    pygame.draw.rect(TELA, (0, 0, 0), (0, ALTURA - 42, LARGURA, 42))
+    desenhar_texto(TELA, "toque ou pressione uma tecla para seguir", LARGURA // 2, ALTURA - 21, ui_shell.cor_pulso(ui_shell.MUTED, pygame.time.get_ticks(), 0.65, 1.0), True, fonte_mono or fonte)
 
 def desenhar_regras():
     global rects_botoes_regras
@@ -1688,7 +1698,11 @@ async def main():
 
             ui_shell.revelar(TELA, tempo_atual)
             if msg_rede:
-                desenhar_texto(TELA, msg_rede, LARGURA // 2, ALTURA - 22, AMARELO, True, fonte)
+                largura_msg = fonte.size(str(msg_rede))[0] + 36
+                aviso = pygame.Rect(LARGURA // 2 - largura_msg // 2, ALTURA - 46, largura_msg, 30)
+                pygame.draw.rect(TELA, (16, 14, 6), aviso, border_radius=8)
+                pygame.draw.rect(TELA, (140, 120, 48), aviso, 1, border_radius=8)
+                desenhar_texto(TELA, msg_rede, aviso.centerx, aviso.centery, (224, 206, 130), True, fonte)
 
             pygame.display.flip()
             await asyncio.sleep(0) # Essencial para o navegador não congelar

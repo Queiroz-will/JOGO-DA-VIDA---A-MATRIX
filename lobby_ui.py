@@ -90,7 +90,7 @@ def desenhar_lobby(
             eh_eu = jog["player_id"] == meu_player_id
             eh_host = jog["player_id"] == host_id
             cor_borda = (196, 168, 72) if eh_host else ((0, 168, 84) if eh_eu else (0, 96, 52))
-            pygame.draw.rect(tela, (8, 16, 12), rect_card, border_radius=10)
+            ui_shell.desenhar_glass(tela, rect_card, radius=10)
             pygame.draw.rect(tela, cor_borda, rect_card, 1, border_radius=10)
 
             av_id = jog.get("avatar", 1)
@@ -120,25 +120,23 @@ def desenhar_lobby(
                 fonte_mono,
             )
         else:
-            pygame.draw.rect(tela, (12, 16, 12), rect_card, border_radius=10)
-            pygame.draw.rect(tela, (45, 70, 45), rect_card, 2, border_radius=10)
-            desenhar_texto(tela, f"Vaga {idx + 1}", rect_card.centerx, rect_card.top + 72, CINZA, True, fonte_botao)
-            desenhar_texto(tela, "Aguardando jogador...", rect_card.centerx, rect_card.top + 115, (100, 120, 100), True, fonte_mono)
+            ui_shell.desenhar_glass(tela, rect_card, radius=10)
+            desenhar_texto(tela, f"Vaga {idx + 1}", rect_card.centerx, rect_card.centery - 12, CINZA, True, fonte_botao)
+            desenhar_texto(tela, "aguardando", rect_card.centerx, rect_card.centery + 18, (100, 120, 100), True, fonte_mono)
 
     painel_y = 375
     painel = pygame.Rect(start_x, painel_y, total_w, 130)
-    pygame.draw.rect(tela, (6, 20, 8), painel, border_radius=10)
-    pygame.draw.rect(tela, (0, 110, 40), painel, 2, border_radius=10)
+    ui_shell.desenhar_glass(tela, painel, radius=10)
 
-    desenhar_texto(tela, "Seu Nome (clique para editar):", painel.left + 25, painel.top + 18, VERDE_MATRIX, False, fonte_mono)
+    desenhar_texto(tela, "Seu nome", painel.left + 25, painel.top + 18, (150, 186, 160), False, fonte_mono)
     rect_nome = pygame.Rect(painel.left + 25, painel.top + 50, 360, 52)
     pygame.draw.rect(tela, (5, 30, 5), rect_nome, border_radius=8)
-    pygame.draw.rect(tela, AMARELO if editando_nome else VERDE_MATRIX, rect_nome, 2, border_radius=8)
+    pygame.draw.rect(tela, (214, 196, 120) if editando_nome else ui_shell.BORDA, rect_nome, 1, border_radius=8)
     txt_nome = meu_nome + ("_" if editando_nome and cursor_on else "")
     desenhar_texto(tela, txt_nome, rect_nome.left + 14, rect_nome.centery - 12, BRANCO, False, fonte_mono)
     rects["nome"] = rect_nome
 
-    desenhar_texto(tela, "Escolha seu Avatar:", painel.left + 440, painel.top + 18, VERDE_MATRIX, False, fonte_mono)
+    desenhar_texto(tela, "Avatar", painel.left + 440, painel.top + 18, (150, 186, 160), False, fonte_mono)
     avatares_outros = {j["avatar"] for j in lobby_jogadores if j["player_id"] != meu_player_id}
     for av_id in range(1, 5):
         ax = painel.left + 440 + (av_id - 1) * 95
@@ -222,9 +220,9 @@ def desenhar_lobby(
             aviso = "Aguardando 2º jogador..." if qtd_atual < 2 else f"Aguardando prontos {prontos}/{qtd_atual}"
             desenhar_texto(tela, aviso, btn_iniciar.centerx, btn_iniciar.centery, CINZA, True, fonte_botao)
     else:
-        banner = pygame.Rect(painel.right - 450, btn_y, 450, 60)
-        pygame.draw.rect(tela, (10, 25, 40), banner, border_radius=4)
-        pygame.draw.rect(tela, ui_shell.CYAN, banner, 2, border_radius=4)
-        desenhar_texto(tela, "Aguardando o Host iniciar...", banner.centerx, banner.centery, BRANCO, True, fonte_botao)
+        banner = pygame.Rect(painel.right - 420, btn_y + ui_shell.desloc(agora), 420, 60)
+        pygame.draw.rect(tela, (8, 16, 22), banner, border_radius=8)
+        pygame.draw.rect(tela, (70, 120, 130), banner, 1, border_radius=8)
+        desenhar_texto(tela, "Aguardando o host", banner.centerx, banner.centery, BRANCO, True, fonte_botao)
 
     return rects
