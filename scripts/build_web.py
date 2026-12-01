@@ -85,6 +85,12 @@ def main() -> int:
                 shutil.copy2(src, stage / fname)
 
         shutil.copytree(ROOT / "assets", stage / "assets")
+        if (ROOT / "qrcode").is_dir():
+            shutil.copytree(
+                ROOT / "qrcode",
+                stage / "qrcode",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
 
         if web_cache_dir.exists():
             shutil.copytree(web_cache_dir, stage / "build" / "web-cache")

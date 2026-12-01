@@ -4,6 +4,34 @@ import pygame
 from utils import desenhar_texto, BRANCO, VERDE_MATRIX, AMARELO, CINZA
 import ui_shell
 
+_qr_cache = {}
+
+
+def _superficie_qr(url, tamanho=88):
+    if not url:
+        return None
+    if url in _qr_cache:
+        return _qr_cache[url]
+    try:
+        import qrcode
+        codigo = qrcode.QRCode(border=1, box_size=1)
+        codigo.add_data(url)
+        codigo.make(fit=True)
+        matrix = codigo.get_matrix()
+    except Exception:
+        return None
+    n = len(matrix) or 1
+    escala = max(2, tamanho // n)
+    lado = n * escala
+    surf = pygame.Surface((lado + 8, lado + 8))
+    surf.fill((255, 255, 255))
+    for y, linha in enumerate(matrix):
+        for x, bit in enumerate(linha):
+            if bit:
+                pygame.draw.rect(surf, (0, 0, 0), (4 + x * escala, 4 + y * escala, escala, escala))
+    _qr_cache[url] = surf
+    return surf
+
 
 def desenhar_lobby(
     tela,
@@ -21,6 +49,8 @@ def desenhar_lobby(
     meu_avatar,
     editando_nome,
     papel,
+    vitorias,
+    url_sala,
     aviso_copia_ate,
     selecao_sprites,
     fonte_titulo,
@@ -32,6 +62,9 @@ def desenhar_lobby(
     rects = {}
     ui_shell.fundo_shell(tela, rain_effect)
     ui_shell.desenhar_titulo_neon(tela, "LOBBY DA MATRIX", largura // 2, 42, fonte_titulo, VERDE_MATRIX, pygame.time.get_ticks())
+    qr = _superficie_qr(url_sala)
+    if qr is not None:
+        tela.blit(qr, (16, 12))
 
     box_cod = pygame.Rect(largura // 2 - 220, 82, 290, 50)
     pygame.draw.rect(tela, (8, 30, 8), box_cod, border_radius=8)
@@ -64,7 +97,7 @@ def desenhar_lobby(
                 av_img = pygame.transform.scale(selecao_sprites[av_id], (96, 96))
                 tela.blit(av_img, av_img.get_rect(center=(rect_card.centerx, rect_card.top + 68)))
 
-            desenhar_texto(tela, jog["nome"][:16], rect_card.centerx, rect_card.top + 135, BRANCO, True, fonte)
+            desenhar_texto(tela, jog["nome"][:16], rect_card.centerx, rect_card.top + 128, BRANCO, True, fonte)
             tags = []
             if eh_host:
                 tags.append("HOST")
@@ -72,7 +105,19 @@ def desenhar_lobby(
                 tags.append("VOCÊ")
             tag_txt = " | ".join(tags) if tags else "CONECTADO"
             tag_cor = AMARELO if eh_host else VERDE_MATRIX
-            desenhar_texto(tela, f"[{tag_txt}]", rect_card.centerx, rect_card.top + 168, tag_cor, True, fonte_mono)
+            desenhar_texto(tela, f"[{tag_txt}]", rect_card.centerx, rect_card.top + 150, tag_cor, True, fonte_mono)
+            vitorias_n = int((vitorias or {}).get(jog["player_id"], 0))
+            estado_pronto = "PRONTO" if jog.get("pronto") else "AGUARDANDO"
+            cor_pronto = VERDE_MATRIX if jog.get("pronto") else CINZA
+            desenhar_texto(
+                tela,
+                f"{estado_pronto}  ·  {vitorias_n} vitória" + ("s" if vitorias_n != 1 else ""),
+                rect_card.centerx,
+                rect_card.top + 172,
+                cor_pronto,
+                True,
+                fonte_mono,
+            )
         else:
             pygame.draw.rect(tela, (12, 16, 12), rect_card, border_radius=10)
             pygame.draw.rect(tela, (45, 70, 45), rect_card, 2, border_radius=10)
@@ -114,20 +159,21 @@ def desenhar_lobby(
             pygame.draw.rect(tela, (0, 80, 30), rect_av, 2, border_radius=8)
 
     qtd_atual = len(lobby_jogadores)
-    cor_qtd = VERDE_MATRIX if qtd_atual >= 2 else AMARELO
+    prontos = sum(1 for j in lobby_jogadores if j.get("pronto"))
+    todos_prontos = qtd_atual >= 2 and prontos == qtd_atual
+    cor_qtd = VERDE_MATRIX if todos_prontos else AMARELO
     desenhar_texto(
         tela,
-        f"Jogadores conectados: {qtd_atual}/{max_jogadores}  (mínimo 2 para iniciar)",
+        f"Conectados: {qtd_atual}/{max_jogadores}   Prontos: {prontos}/{qtd_atual}",
         largura // 2,
         530,
         cor_qtd,
         True,
         fonte,
     )
-    # Rodapé de diagnóstico: confirma que cada aparelho tem ID distinto
     desenhar_texto(
         tela,
-        f"seu id: {meu_player_id}  |  jogadores na sala: {', '.join(j['player_id'][-4:] for j in lobby_jogadores) or '-'}",
+        f"seu id: {meu_player_id}",
         largura // 2,
         552,
         (90, 120, 90),
@@ -137,12 +183,26 @@ def desenhar_lobby(
 
     btn_y = 575
     rects["sair"] = ui_shell.desenhar_botao_neon(
-        tela, "Sair da Sala", start_x, btn_y, 240, 60, ui_shell.VERMELHO_BTN, ui_shell.VERMELHO_HOVER, fonte_botao, accent=(255, 90, 90)
+        tela, "Sair da Sala", start_x, btn_y, 220, 60, ui_shell.VERMELHO_BTN, ui_shell.VERMELHO_HOVER, fonte_botao, accent=(255, 90, 90)
+    )
+    eu = next((j for j in lobby_jogadores if j["player_id"] == meu_player_id), None)
+    txt_pronto = "CANCELAR" if eu and eu.get("pronto") else "PRONTO"
+    rects["pronto"] = ui_shell.desenhar_botao_neon(
+        tela,
+        txt_pronto,
+        start_x + 236,
+        btn_y,
+        220,
+        60,
+        ui_shell.AZUL_BTN,
+        ui_shell.AZUL_HOVER,
+        fonte_botao,
+        accent=ui_shell.CYAN,
     )
 
     if papel == "host":
         btn_iniciar = pygame.Rect(painel.right - 390, btn_y, 390, 60)
-        if qtd_atual >= 2:
+        if todos_prontos:
             rects["iniciar"] = ui_shell.desenhar_botao_neon(
                 tela,
                 "INICIAR PARTIDA",
@@ -158,7 +218,8 @@ def desenhar_lobby(
         else:
             pygame.draw.rect(tela, (35, 35, 35), btn_iniciar, border_radius=4)
             pygame.draw.rect(tela, (90, 90, 90), btn_iniciar, 2, border_radius=4)
-            desenhar_texto(tela, "Aguardando 2º jogador...", btn_iniciar.centerx, btn_iniciar.centery, CINZA, True, fonte_botao)
+            aviso = "Aguardando 2º jogador..." if qtd_atual < 2 else f"Aguardando prontos {prontos}/{qtd_atual}"
+            desenhar_texto(tela, aviso, btn_iniciar.centerx, btn_iniciar.centery, CINZA, True, fonte_botao)
     else:
         banner = pygame.Rect(painel.right - 450, btn_y, 450, 60)
         pygame.draw.rect(tela, (10, 25, 40), banner, border_radius=4)

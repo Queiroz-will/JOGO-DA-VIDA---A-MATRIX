@@ -135,6 +135,8 @@ cutscene_frame_atual = 0
 cutscene_timer_frame = 0
 cutscene_som_iniciado = False
 estado_anim_dado = "nenhum"
+movimento_ja_publicado = False
+sala_pendente = ""
 timer_anim_dado = 0
 dado_frame_atual = 0
 dado_frame_timer = 0
@@ -529,6 +531,11 @@ async def firebase_atualizar_perfil_lobby():
     await fb.firebase_atualizar_perfil_lobby()
     _pull_online()
 
+async def firebase_definir_pronto(pronto):
+    _push_online()
+    await fb.firebase_definir_pronto(pronto)
+    _pull_online()
+
 async def firebase_iniciar_partida_lobby():
     _cfg_hooks()
     _push_online()
@@ -668,6 +675,8 @@ def desenhar_lobby(rain_effect, cursor_on):
         meu_avatar=meu_avatar_online,
         editando_nome=editando_nome_lobby,
         papel=papel_jogador,
+        vitorias=online.vitorias,
+        url_sala=fb.url_da_sala(codigo_sala_atual) if codigo_sala_atual else "",
         aviso_copia_ate=aviso_copia_ate,
         selecao_sprites=selecao_sprites,
         fonte_titulo=fonte_titulo,
@@ -940,14 +949,31 @@ def pedir_texto_web(titulo, atual=""):
     except Exception:
         return None
 
+def _sair_splash():
+    global estado, input_codigo_sala, tarefa_entrar, sala_pendente, msg_rede
+    if splash_sound:
+        splash_sound.stop()
+    _tocar_musica()
+    codigo = sala_pendente
+    sala_pendente = ""
+    if codigo:
+        input_codigo_sala = codigo
+        msg_rede = ""
+        estado = "entrar_sala"
+        if tarefa_entrar is None:
+            tarefa_entrar = asyncio.create_task(firebase_entrar_sala(codigo))
+    else:
+        estado = "menu"
+
 def acao_jogador():
     """Ação do jogador da vez: rolar o dado ou fechar a carta (tecla OU botão na tela)."""
-    global estado_anim_dado, timer_anim_dado, dado_frame_timer
+    global estado_anim_dado, timer_anim_dado, dado_frame_timer, movimento_ja_publicado
     global animacao_em_andamento, peao_animando, passos_restantes, passos_direcao, o_que_fazer_depois_anim, animacao_replay
     if not e_minha_vez() or not jogo.peoes:
         return
     jogador = jogo.peoes[jogo.jogador_atual]
     if not animacao_em_andamento and not jogo.aguardando_carta and estado_anim_dado == "nenhum":
+        movimento_ja_publicado = False
         estado_anim_dado = "rolando"; timer_anim_dado = 0; dado_frame_timer = 0
         if dice_roll_sound:
             try: dice_roll_sound.stop(); dice_roll_sound.play()
@@ -1041,6 +1067,7 @@ async def main():
         global splash_anim_concluida, splash_som_iniciado, cutscene_frame_atual, cutscene_timer_frame
         global cutscene_som_iniciado, cutscene_duracao_ms, estado_anim_dado, timer_anim_dado, dado_frame_atual
         global dado_frame_timer, dado_resultado_sorteado, input_codigo_sala, codigo_sala_atual, fim_pagina, tarefa_entrar, tarefa_sync, msg_rede
+        global movimento_ja_publicado, sala_pendente
         global meu_nome_online, meu_avatar_online, editando_nome_lobby, pilula_final_peao, vencedor_nome
         global VOLUME_GERAL, VOLUME_MUSICA, VOLUME_EFEITOS, click_sound, move_sound, dice_roll_sound, falha_sound, splash_sound, cutscene_sound
         global ajuda_pagina
@@ -1107,19 +1134,20 @@ async def main():
         frame_atual = 0
         timer_frame = 0
 
+        sala_pendente = fb.codigo_da_url()
         rodando = True
         while rodando:
             delta_time = clock.tick(60)
             mouse_pos = pygame.mouse.get_pos() 
             tempo_atual = pygame.time.get_ticks()
 
-            # Sincronização do Firebase via timer (800ms no lobby, 1000ms na partida)
+            # Sincronização do Firebase via timer (800ms no lobby, 220ms na partida)
             if codigo_sala_atual:
                 if estado == LOBBY and (tempo_atual - ultimo_sync_firebase > 800):
                     ultimo_sync_firebase = tempo_atual
                     if tarefa_sync is None or tarefa_sync.done():
                         tarefa_sync = asyncio.create_task(firebase_sync_lobby())
-                elif estado in (JOGO, PILULA_FINAL, PILULA_FALHA, FIM) and (tempo_atual - ultimo_sync_firebase > 1000):
+                elif estado in (JOGO, PILULA_FINAL, PILULA_FALHA, FIM) and (tempo_atual - ultimo_sync_firebase > 220):
                     ultimo_sync_firebase = tempo_atual
                     if tarefa_sync is None or tarefa_sync.done():
                         tarefa_sync = asyncio.create_task(firebase_sync_partida())
@@ -1134,9 +1162,7 @@ async def main():
                 if evento.type == pygame.MOUSEBUTTONUP and evento.button == 1: 
                     mouse_pos = evento.pos
                     if estado == SPLASH_SCREEN:
-                        estado = MENU
-                        if splash_sound: splash_sound.stop()
-                        _tocar_musica()
+                        _sair_splash()
                     elif estado == MENU:
                         if "local" in rects_botoes_menu and rects_botoes_menu["local"].collidepoint(mouse_pos):
                             if click_sound: click_sound.play()
@@ -1211,6 +1237,10 @@ async def main():
                                     asyncio.create_task(firebase_atualizar_perfil_lobby())
                             else:
                                 editando_nome_lobby = True
+                        elif "pronto" in rects_botoes_lobby and rects_botoes_lobby["pronto"].collidepoint(mouse_pos):
+                            if click_sound: click_sound.play()
+                            atual = next((j.get("pronto") for j in lobby_jogadores if j["player_id"] == meu_player_id), False)
+                            asyncio.create_task(firebase_definir_pronto(not atual))
                         elif "iniciar" in rects_botoes_lobby and rects_botoes_lobby["iniciar"].collidepoint(mouse_pos):
                             if click_sound: click_sound.play()
                             editando_nome_lobby = False
@@ -1345,10 +1375,8 @@ async def main():
                             estado = MENU; _despausar_musica(); jogo.resetar_partida()
 
                 if evento.type == pygame.KEYDOWN:
-                    if estado == SPLASH_SCREEN: 
-                        estado = MENU
-                        if splash_sound: splash_sound.stop()
-                        _tocar_musica()
+                    if estado == SPLASH_SCREEN:
+                        _sair_splash()
                     elif estado == PROLOGO:
                         PROLOGO_LINES = []; estado = QTD_JOGADORES 
                     elif estado == CUTSCENE:
@@ -1491,10 +1519,21 @@ async def main():
                     if dado_frame_timer > TEMPO_FRAME_DADO and dice_roll_sprites:
                         dado_frame_timer = 0; dado_frame_atual = random.randint(0, len(dice_roll_sprites) - 1)
                     if timer_anim_dado > DURACAO_ANIM_DADO:
-                        estado_anim_dado = "resultado"; timer_anim_dado = 0 
+                        estado_anim_dado = "resultado"; timer_anim_dado = 0
                         jogador = jogo.peoes[jogo.jogador_atual]
                         dado_resultado_sorteado = jogo.jogar_vez(jogador)
-                        jogador['dado'] = dado_resultado_sorteado 
+                        jogador['dado'] = dado_resultado_sorteado
+                        destino_previsto = min(jogo.NUM_CASAS - 1, jogador["pos"] + dado_resultado_sorteado)
+                        if codigo_sala_atual and destino_previsto > jogador["pos"]:
+                            firebase_publicar_estado_partida(
+                                evento={
+                                    "tipo": "movimento",
+                                    "peao_idx": jogo.jogador_atual,
+                                    "destino": destino_previsto,
+                                    "dado": dado_resultado_sorteado,
+                                }
+                            )
+                            movimento_ja_publicado = True
 
                 if estado_anim_dado == "resultado":
                     timer_anim_dado += delta_time
@@ -1508,7 +1547,7 @@ async def main():
                         if passos > 0:
                             animacao_em_andamento = True; peao_animando = jogador
                             passos_restantes = passos; passos_direcao = 1; o_que_fazer_depois_anim = "PUXAR_CARTA"
-                            if codigo_sala_atual:
+                            if codigo_sala_atual and not movimento_ja_publicado:
                                 firebase_publicar_estado_partida(
                                     evento={
                                         "tipo": "movimento",
@@ -1517,6 +1556,7 @@ async def main():
                                         "dado": jogador.get("dado"),
                                     }
                                 )
+                            movimento_ja_publicado = False
                         else:
                             pilula_final_peao = jogador; estado = PILULA_FINAL; jogo.sortear_pilulas_final()
                             if codigo_sala_atual:
@@ -1586,7 +1626,7 @@ async def main():
                 titulo_fim = f"LIBERDADE - {vencedor_nome} VENCEU!" if vencedor_nome else "LIBERDADE"
                 eh_ultima = fim_pagina >= len(jogo.PAGINAS_DO_EPILOGO) - 1
                 rotulo_btn = "Voltar ao Menu" if eh_ultima else "Próximo"
-                rotulo_lobby = "Voltar ao Lobby" if (eh_ultima and codigo_sala_atual and papel_jogador == "host") else None
+                rotulo_lobby = "Revanche" if (eh_ultima and codigo_sala_atual and papel_jogador == "host") else None
                 desenhar_tela_texto(titulo_fim, jogo.PAGINAS_DO_EPILOGO[fim_pagina], rotulo_btn, rotulo_lobby)
             elif estado == PAUSA: desenhar_jogo(rain_effect, frame_atual, estado_anim_dado, dado_frame_atual, dado_resultado_sorteado); desenhar_pausa() 
 

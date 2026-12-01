@@ -143,6 +143,8 @@ async def check_protocolo_online():
         fb.session.papel = "host"
         await m.firebase_sync_lobby()
         assert len(m.lobby_jogadores) == 2
+        for j in m.lobby_jogadores:
+            j["pronto"] = True
         m.cutscene_frames = []
         assert await m.firebase_iniciar_partida_lobby() is True
         assert m.estado == "jogo" and m.meu_idx == 0
@@ -219,6 +221,11 @@ async def check_protocolo_online():
                 m.o_que_fazer_depois_anim = None
         assert jogo.peoes[1]["pos"] == 5
 
+        fb.session.vitorias = {}
+        jogo.peoes[0]["player_id"] = "p_host0001"
+        m.firebase_publicar_estado_partida(estado_jogo_override="fim", vencedor_idx=0)
+        await m.tarefa_sync
+        assert db["salas"]["TEST"]["vitorias"]["p_host0001"] == 1
         await m.firebase_sair_sala()
         assert db["salas"]["TEST"]["host_id"] == "p_clnt0002"
         print("[OK] Protocolo Online (Lobby, trava >=2, turnos, anim remota, failover Host)")
@@ -264,7 +271,13 @@ async def check_ui_end_to_end():
         "ordem": 1,
         "conectado_em": int(time.time()),
         "ultimo_ping": int(time.time()),
+        "pronto": False,
     }
+    await wait_for(lambda: len(m.lobby_jogadores) == 2, "convidado no lobby")
+    assert "iniciar" not in m.rects_botoes_lobby
+    assert "pronto" in m.rects_botoes_lobby
+    sala["jogadores"][m.meu_player_id]["pronto"] = True
+    sala["jogadores"]["p_guest"]["pronto"] = True
     await wait_for(lambda: "iniciar" in m.rects_botoes_lobby, "botão iniciar habilitado")
     click(m.rects_botoes_lobby["sair"])
     await wait_for(lambda: m.estado == "salas_menu", "voltar do lobby")

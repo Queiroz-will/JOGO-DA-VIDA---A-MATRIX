@@ -119,6 +119,8 @@ class OnlineSession:
     host_id: str = ""
     max_jogadores: int = 4
     lobby_jogadores: list = field(default_factory=list)
+    vitorias: dict = field(default_factory=dict)
+    eu_pronto: bool = False
     editando_nome: bool = False
     versao_partida: int = 0
     ultimo_ping_enviado: float = 0.0
@@ -380,6 +382,7 @@ def extrair_jogadores_ativos(jogadores_dict, agora=None):
                     "ordem": int(info.get("ordem", 0)),
                     "conectado_em": _as_epoch(info.get("conectado_em")),
                     "ultimo_ping": ping,
+                    "pronto": bool(info.get("pronto")),
                 }
             )
     ativos.sort(key=lambda j: (j["ordem"], j["conectado_em"], j["player_id"]))
@@ -416,12 +419,56 @@ def _serializar_peoes():
     return fn() if callable(fn) else serializar_peoes_padrao()
 
 
+def _vitorias_norm(raw) -> dict:
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        try:
+            out[str(k)] = int(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+URL_PUBLICA_PADRAO = "https://queiroz-will.github.io/JOGO-DA-VIDA---A-MATRIX/"
+
+
+def url_da_sala(codigo: str) -> str:
+    base = os.environ.get("PUBLIC_GAME_URL", "").strip()
+    if sys.platform == "emscripten":
+        try:
+            import platform
+            loc = platform.window.location
+            base = f"{loc.origin}{loc.pathname}"
+        except Exception:
+            base = base or URL_PUBLICA_PADRAO
+    if not base:
+        base = URL_PUBLICA_PADRAO
+    sep = "&" if "?" in base else "?"
+    return f"{base}{sep}sala={codigo}"
+
+
+def codigo_da_url() -> str:
+    if sys.platform != "emscripten":
+        return ""
+    try:
+        import platform
+        search = str(platform.window.location.search or "")
+    except Exception:
+        return ""
+    achado = re.search(r"[?&]sala=([A-Za-z0-9]{4,6})", search)
+    return achado.group(1).upper() if achado else ""
+
+
 def limpar_estado_online_local(extra_reset: Optional[Callable] = None):
     session.codigo_sala = ""
     session.papel = None
     session.meu_idx = None
     session.host_id = ""
     session.lobby_jogadores = []
+    session.vitorias = {}
+    session.eu_pronto = False
     session.editando_nome = False
     session.versao_partida = 0
     session.msg_rede = ""
@@ -493,6 +540,8 @@ async def firebase_criar_sala(codigo: str) -> bool:
     session.meu_avatar = 1
     session.max_jogadores = 4
     session.versao_partida = 0
+    session.vitorias = {}
+    session.eu_pronto = False
     session.ultimo_ping_enviado = float(agora)
     meu_no = {
         "nome": sanitizar_nome(session.meu_nome),
@@ -500,6 +549,7 @@ async def firebase_criar_sala(codigo: str) -> bool:
         "ordem": 0,
         "conectado_em": agora,
         "ultimo_ping": agora,
+        "pronto": False,
     }
     session.lobby_jogadores = [{"player_id": session.meu_player_id, **meu_no}]
     session.msg_rede = "Criando sala online..."
@@ -510,6 +560,7 @@ async def firebase_criar_sala(codigo: str) -> bool:
         "max_jogadores": session.max_jogadores,
         "estado_jogo": "lobby",
         "versao": 0,
+        "vitorias": {},
         "jogadores": {session.meu_player_id: {**meu_no, "conectado_em": TS, "ultimo_ping": TS}},
     }
     try:
@@ -565,6 +616,7 @@ async def firebase_entrar_sala(codigo: str) -> bool:
             "ordem": ordem,
             "conectado_em": agora,
             "ultimo_ping": agora,
+            "pronto": False,
         }
         resp, _, _ = await firebase_http(
             _sala_url(codigo, "jogadores", session.meu_player_id),
@@ -580,6 +632,8 @@ async def firebase_entrar_sala(codigo: str) -> bool:
         session.meu_avatar = avatar
         session.max_jogadores = max_j
         session.versao_partida = int(dados.get("versao", 0))
+        session.vitorias = _vitorias_norm(dados.get("vitorias"))
+        session.eu_pronto = False
         session.ultimo_ping_enviado = float(agora)
         ativos = [j for j in ativos if j["player_id"] != session.meu_player_id]
         ativos.append({"player_id": session.meu_player_id, **meu_no})
@@ -620,11 +674,32 @@ async def firebase_atualizar_perfil_lobby():
         session.msg_rede = f"Erro ao atualizar perfil: {e}"
 
 
+async def firebase_definir_pronto(pronto: bool):
+    session.eu_pronto = bool(pronto)
+    for j in session.lobby_jogadores:
+        if j["player_id"] == session.meu_player_id:
+            j["pronto"] = session.eu_pronto
+    if not validar_codigo_sala(session.codigo_sala):
+        return
+    await garantir_auth_anonima()
+    try:
+        await firebase_http(
+            _sala_url(session.codigo_sala, "jogadores", session.meu_player_id),
+            method="PATCH",
+            data={"pronto": session.eu_pronto},
+        )
+    except Exception as e:
+        session.msg_rede = f"Erro ao marcar pronto: {e}"
+
+
 async def firebase_iniciar_partida_lobby() -> bool:
     if not validar_codigo_sala(session.codigo_sala) or session.papel != "host":
         return False
     if len(session.lobby_jogadores) < 2:
         session.msg_rede = "É preciso pelo menos 2 jogadores no lobby para iniciar!"
+        return False
+    if not all(j.get("pronto") for j in session.lobby_jogadores):
+        session.msg_rede = "Todos precisam apertar Pronto."
         return False
     session.msg_rede = "Iniciando partida..."
     usados = set()
@@ -709,6 +784,10 @@ async def firebase_sync_lobby():
             return
         ativos = extrair_jogadores_ativos(dados.get("jogadores"), agora)
         session.lobby_jogadores = ativos
+        session.vitorias = _vitorias_norm(dados.get("vitorias"))
+        for j in ativos:
+            if j["player_id"] == session.meu_player_id:
+                session.eu_pronto = bool(j.get("pronto"))
         host_remoto = dados.get("host_id", "")
         if ativos and not any(j["player_id"] == host_remoto for j in ativos):
             novo_host = ativos[0]["player_id"]
@@ -790,8 +869,15 @@ def firebase_publicar_estado_partida(estado_jogo_override="jogando", evento=None
     if not validar_codigo_sala(session.codigo_sala):
         return
 
+    vitorias_envio = None
+    if estado_jogo_override == "fim" and isinstance(vencedor_idx, int) and 0 <= vencedor_idx < len(jogo.peoes):
+        pid = jogo.peoes[vencedor_idx].get("player_id")
+        if pid:
+            session.vitorias[str(pid)] = int(session.vitorias.get(str(pid), 0)) + 1
+            vitorias_envio = dict(session.vitorias)
+
     def builder(nova_versao: int):
-        return {
+        payload = {
             "estado_jogo": estado_jogo_override,
             "versao": nova_versao,
             "num_jogadores": len(jogo.peoes),
@@ -803,6 +889,9 @@ def firebase_publicar_estado_partida(estado_jogo_override="jogando", evento=None
                 "vencedor_idx": vencedor_idx,
             },
         }
+        if vitorias_envio is not None:
+            payload["vitorias"] = vitorias_envio
+        return payload
 
     async def _enviar():
         try:
@@ -824,6 +913,14 @@ async def firebase_voltar_ao_lobby_online():
         )
         if not ok:
             return
+        session.eu_pronto = False
+        for j in session.lobby_jogadores:
+            j["pronto"] = False
+            await firebase_http(
+                _sala_url(session.codigo_sala, "jogadores", j["player_id"]),
+                method="PATCH",
+                data={"pronto": False},
+            )
         jogo.resetar_partida()
         on_voltar = hooks.get("on_voltar_lobby")
         if callable(on_voltar):
@@ -844,10 +941,27 @@ def aplicar_snapshot_partida(dados: dict):
         return
     if estado_remoto == "lobby":
         session.versao_partida = versao_remota
+        session.vitorias = _vitorias_norm(dados.get("vitorias"))
+        session.eu_pronto = False
+        for j in session.lobby_jogadores:
+            j["pronto"] = False
         jogo.resetar_partida()
         set_estado = hooks.get("set_estado")
         if callable(set_estado):
             set_estado("lobby")
+
+        async def _zerar_pronto():
+            try:
+                await firebase_http(
+                    _sala_url(session.codigo_sala, "jogadores", session.meu_player_id),
+                    method="PATCH",
+                    data={"pronto": False},
+                )
+            except Exception:
+                pass
+
+        if validar_codigo_sala(session.codigo_sala):
+            asyncio.create_task(_zerar_pronto())
         return
     partida = dados.get("partida")
     if not isinstance(partida, dict):
