@@ -61,7 +61,10 @@ def _estilizar_index_web(index_path: Path) -> None:
     html = index_path.read_text(encoding="utf-8", errors="ignore")
     html = html.replace('platform.document.body.style.background = "#7f7f7f"',
                         'platform.document.body.style.background = "#000000"')
-    html = html.replace("Loading, please wait ...", "Entrando na Matrix...")
+    html = html.replace(
+        "Loading, please wait ...",
+        "Entrando na Matrix...<br><small>o primeiro acesso pode levar um minuto</small>",
+    )
     if 'id="matrix-loader-theme"' not in html:
         if "</head>" in html:
             html = html.replace("</head>", MATRIX_LOADER_CSS + "\n</head>", 1)
@@ -111,6 +114,17 @@ def main() -> int:
             shutil.copy2(src, build_web_dir / out_name)
 
         _estilizar_index_web(build_web_dir / "index.html")
+        token = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip() or "1"
+        index_html = (build_web_dir / "index.html").read_text(encoding="utf-8", errors="ignore")
+        index_html = index_html.replace(f"{APP_NAME}.tar.gz", f"{APP_NAME}.tar.gz?v={token}")
+        index_html = index_html.replace(f"{APP_NAME}.apk", f"{APP_NAME}.apk?v={token}")
+        (build_web_dir / "index.html").write_text(index_html, encoding="utf-8")
 
         # Atualiza cache local se o Pygbag baixou algo novo
         stage_cache = stage / "build" / "web-cache"
