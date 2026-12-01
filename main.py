@@ -32,6 +32,9 @@ except Exception as e:
 FIREBASE_URL = "https://jogo-matrix-284c6-default-rtdb.firebaseio.com/"
 ROOM_CODE_RE = re.compile(r"^[A-Z0-9]{4,6}$")
 LOBBY_TIMEOUT_S = 25
+# Timestamp do SERVIDOR do Firebase (o relógio de cada aparelho pode estar errado/diferente).
+TS = {".sv": "timestamp"}
+_ping_visto = {}   # player_id -> (valor_do_ping, quando_eu_vi_mudar)  [relógio local só como cronômetro]
 
 codigo_sala_atual = ""
 input_codigo_sala = ""
@@ -411,22 +414,29 @@ def e_minha_vez():
     return meu_idx is not None and meu_idx == jogo.jogador_atual
 
 def _extrair_jogadores_ativos(jogadores_dict, agora=None):
+    """Jogador ativo = o 'ultimo_ping' dele mudou há menos de LOBBY_TIMEOUT_S segundos.
+    NÃO compara relógios de aparelhos diferentes (PC x celular quase nunca batem):
+    só mede, no meu relógio, quanto tempo faz que vi o valor mudar."""
     if not isinstance(jogadores_dict, dict):
         return []
-    agora = agora if agora is not None else time.time()
+    agora = time.time()
     ativos = []
     for pid, info in jogadores_dict.items():
         if not isinstance(info, dict):
             continue
-        ultimo = float(info.get("ultimo_ping", agora))
-        if pid == meu_player_id or (agora - ultimo) <= LOBBY_TIMEOUT_S:
+        ping = info.get("ultimo_ping")
+        visto = _ping_visto.get(pid)
+        if visto is None or visto[0] != ping:
+            visto = (ping, agora)
+            _ping_visto[pid] = visto
+        if pid == meu_player_id or (agora - visto[1]) <= LOBBY_TIMEOUT_S:
             ativos.append({
                 "player_id": pid,
                 "nome": _sanitizar_nome(info.get("nome"), f"Prog_{pid[-4:].upper()}"),
                 "avatar": int(info.get("avatar", 1)) if str(info.get("avatar", "")).isdigit() else 1,
                 "ordem": int(info.get("ordem", 0)),
-                "conectado_em": float(info.get("conectado_em", 0)),
-                "ultimo_ping": ultimo,
+                "conectado_em": float(info.get("conectado_em") or 0),
+                "ultimo_ping": ping,
             })
     ativos.sort(key=lambda j: (j["ordem"], j["conectado_em"], j["player_id"]))
     return ativos
@@ -507,7 +517,7 @@ async def firebase_criar_sala(codigo):
         "max_jogadores": max_jogadores_sala,
         "estado_jogo": "lobby",
         "versao": 0,
-        "jogadores": {meu_player_id: meu_no},
+        "jogadores": {meu_player_id: {**meu_no, "conectado_em": TS, "ultimo_ping": TS}},
     }
     try:
         base_url = FIREBASE_URL.rstrip("/")
@@ -558,7 +568,7 @@ async def firebase_entrar_sala(codigo):
             "conectado_em": agora,
             "ultimo_ping": agora,
         }
-        resp = await _firebase_http(f"{base_url}/salas/{codigo}/jogadores/{meu_player_id}.json", method="PUT", data=meu_no)
+        resp = await _firebase_http(f"{base_url}/salas/{codigo}/jogadores/{meu_player_id}.json", method="PUT", data={**meu_no, "conectado_em": TS, "ultimo_ping": TS})
         if _erro_firebase(resp):
             msg_rede = f"Firebase recusou: {resp['error']}"
             return False
@@ -589,7 +599,7 @@ async def firebase_atualizar_perfil_lobby():
     payload = {
         "nome": _sanitizar_nome(meu_nome_online),
         "avatar": meu_avatar_online,
-        "ultimo_ping": agora,
+        "ultimo_ping": TS,
     }
     try:
         base_url = FIREBASE_URL.rstrip("/")
@@ -693,7 +703,7 @@ async def firebase_sync_lobby():
             await _firebase_http(
                 f"{base_url}/salas/{codigo_sala_atual}/jogadores/{meu_player_id}.json",
                 method="PATCH",
-                data={"ultimo_ping": int(agora)},
+                data={"ultimo_ping": TS},
             )
         dados = await _firebase_http(f"{base_url}/salas/{codigo_sala_atual}.json", method="GET")
         if not isinstance(dados, dict):
