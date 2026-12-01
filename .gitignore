@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+*-pygbag.*
+main-pygbag.py
+desktop.ini

@@ -79,15 +79,47 @@ def criar_jogadores(num_jogadores=2):
             "buff_ativo": False,
         })
 
+def criar_jogadores_online(lista_jogadores):
+    global peoes, jogador_atual, pular_idx
+    cores = [(0,255,70), (0,140,255), (255,70,0), (255,0,255)]
+    peoes = []
+    for i, info in enumerate(lista_jogadores):
+        peoes.append({
+            "player_id": info.get("player_id"),
+            "nome": info.get("nome") or f"Jogador {i+1}",
+            "cor": cores[i % len(cores)],
+            "pos": int(info.get("pos", 0)),
+            "pos_anterior": int(info.get("pos_anterior", 0)),
+            "ignorar_proxima_negativa": bool(info.get("ignorar_proxima_negativa", False)),
+            "personagem_id": info.get("personagem_id", info.get("avatar")),
+            "tecla": TECLAS_FIXAS[i % len(TECLAS_FIXAS)],
+            "buff_ativo": bool(info.get("buff_ativo", False)),
+        })
+    jogador_atual = 0
+    pular_idx = None
+
+def resetar_peao(peao):
+    if peao is None:
+        return
+    peao["pos"] = 0
+    peao["pos_anterior"] = 0
+    peao["ignorar_proxima_negativa"] = False
+
 def resetar_partida():
     global jogador_atual, pular_idx
+    global mensagem_carta, personagem_carta, carta_atual, aguardando_carta, pilula_final_destino
     for p in peoes:
         p["pos"] = 0
         p["pos_anterior"] = 0
         p["ignorar_proxima_negativa"] = False
-        p["buff_ativo"] = False 
+        p["buff_ativo"] = False
     jogador_atual = 0
     pular_idx = None
+    mensagem_carta = None
+    personagem_carta = None
+    carta_atual = None
+    aguardando_carta = False
+    pilula_final_destino = {}
 
 cartas_boas = [
     ("Neo interfere no código-fonte. 'Não sei o que você é, mas não pertence a este lugar.' Avance 6 casas.", {"mov": +6}, "neo"),
@@ -133,7 +165,9 @@ def aplicar_carta(peao, carta):
     is_negativa = efeitos.get("mov", 0) < 0 or "voltar_turno" in efeitos or "voltar_inicio_fileira" in efeitos
     if peao["ignorar_proxima_negativa"] and is_negativa:
         peao["ignorar_proxima_negativa"] = False
-        return {} 
+        return {}
+    if efeitos.get("ignorar_proxima_negativa"):
+        peao["ignorar_proxima_negativa"] = True
     return efeitos
 
 pilula_final_destino = {}
@@ -158,5 +192,5 @@ def jogar_vez(peao):
 
 def avancar_turno(replay=False):
     global jogador_atual
-    if not replay:
+    if not replay and peoes:
         jogador_atual = (jogador_atual + 1) % len(peoes)
