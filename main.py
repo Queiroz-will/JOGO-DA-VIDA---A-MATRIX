@@ -873,19 +873,26 @@ def desenhar_linhas_tabuleiro():
 def desenhar_hud():
     agora = pygame.time.get_ticks()
     teclas_legenda = ["A", "G", "J", "L"]
-    alto = 16 + 24 * max(1, len(jogo.peoes))
-    pygame.draw.rect(TELA, (6, 12, 9), (10, 8, 360, alto), border_radius=8)
-    pygame.draw.rect(TELA, (0, 80, 44), (10, 8, 360, alto), 1, border_radius=8)
+    linhas = max(1, len(jogo.peoes))
+    alto = 16 + 24 * linhas
+    esquerda, topo = 12, 8
+    fim_x = jogo.CASAS[0][0] - 14 if jogo.CASAS else 300
+    painel = pygame.Rect(esquerda, topo, max(160, fim_x - esquerda), alto)
+    pygame.draw.rect(TELA, (6, 12, 9), painel, border_radius=8)
+    pygame.draw.rect(TELA, (0, 80, 44), painel, 1, border_radius=8)
+    clip_anterior = TELA.get_clip()
+    TELA.set_clip(painel.inflate(-16, -6))
     for i, p in enumerate(jogo.peoes):
         ativo = i == jogo.jogador_atual
         cor = ui_shell.cor_pulso((214, 196, 120), agora, 0.75, 1.0) if ativo else (140, 176, 150)
         sufixo = f" [{teclas_legenda[i]}]" if not codigo_sala_atual else ("  você" if i == meu_idx else "")
-        texto_status = f"{p['nome']}{sufixo}   casa {p['pos']+1}"
+        texto_status = f"{p['nome']}{sufixo}  casa {p['pos']+1}"
         if p.get("buff_ativo"):
             texto_status += "  buff"
         if p.get("ignorar_proxima_negativa"):
             texto_status += "  escudo"
-        desenhar_texto(TELA, texto_status, 22, 16 + i * 24, cor, False, fonte_mono)
+        desenhar_texto(TELA, texto_status, painel.left + 12, painel.top + 8 + i * 24, cor, False, fonte_mono)
+    TELA.set_clip(clip_anterior)
     if not jogo.peoes:
         return
     jogador_da_vez = jogo.peoes[jogo.jogador_atual]
